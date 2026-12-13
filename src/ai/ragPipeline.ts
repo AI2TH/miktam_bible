@@ -30,44 +30,11 @@ export async function askBible(
   // Never log the query text: questions must stay private (release builds write console output to the device log).
   if (__DEV__) console.log('[RAG] askBible initiated. Query length:', query.length, 'Version:', versionId);
   try {
-    // Step 1: Check database for any downloaded LLM model path
-    let modelPath = '';
-    try {
-      const db = getDatabase();
-      const rows = await db.getAllAsync<{ file_path: string }>(
-        "SELECT file_path FROM ai_models WHERE model_type = 'llm' AND is_downloaded = 1 LIMIT 1"
-      );
-      if (rows && rows.length > 0) {
-        modelPath = rows[0].file_path;
-      }
-    } catch (e) {
-      console.warn('[RAG] Failed to query downloaded LLM model path:', e);
-    }
-
-    // Ensure LLM engine is initialized (no-op if this model is already loaded)
-    const hasModel = await loadModel(modelPath);
-
-    // Step 2: Hybrid search for relevant verses
-    // Note: For now, use empty embedding array. When MiniLM is integrated,
-    // pass real query embeddings here.
-    const queryEmbedding: number[] = [];
-    let searchResults: SearchResult[];
-
-    if (queryEmbedding.length > 0) {
-      searchResults = await hybridSearch(query, queryEmbedding, versionId, 10);
-    } else {
-      // Fallback: FTS-only search with synonym expansion and stop word filter enabled
-      searchResults = await searchFTS(query, versionId, 10, true);
-    }
-    if (__DEV__) console.log('[RAG] Search results found:', searchResults.length);
-
-    // No model: return only the retrieved verses with a clear notice. Never generate
-    // or stream anything that could be mistaken for a model answer.
-    if (!hasModel) {
-      const reply = buildModelMissingReply(searchResults, (n) => getBookName(n, versionId));
-      onChunk({ type: 'model_missing', fullText: reply.content, citedVerses: reply.citedVerses });
-      return;
-    }
+    // Local on-device LLM is temporarily disabled to prevent inaccurate answers.
+    const searchResults: SearchResult[] = await searchFTS(query, versionId, 10, true);
+    const reply = buildModelMissingReply(searchResults, (n) => getBookName(n, versionId));
+    onChunk({ type: 'model_missing', fullText: reply.content, citedVerses: reply.citedVerses });
+    return;
 
     const HF_BOOK_CODES: Record<number, string> = {
       1: "GEN", 2: "EXO", 3: "LEV", 4: "NUM", 5: "DEU",

@@ -35,8 +35,11 @@ export default function BookmarksScreen() {
         text: 'Delete',
         style: 'destructive',
         onPress: guarded('Bookmarks', async () => {
-          if (item.id) await remove(item.id);
-          await removeByVerse(item.bookNumber, item.chapter, item.verseNumber);
+          if (item.id) {
+            await remove(item.id);
+          } else {
+            await removeByVerse(item.bookNumber, item.chapter, item.verseNumber);
+          }
         }, 'Could not delete the highlight.'),
       },
     ]);

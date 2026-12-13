@@ -12,6 +12,7 @@ interface VerseCardProps {
   text: string;
   onPress: () => void;
   snippet?: string;
+  versionLabel?: string;
   style?: any;
 }
 
@@ -22,6 +23,7 @@ export function VerseCard({
   text,
   onPress,
   snippet,
+  versionLabel,
   style,
 }: VerseCardProps) {
   const { colors, spacing } = useTheme();
@@ -31,9 +33,16 @@ export function VerseCard({
     <TouchableOpacity activeOpacity={0.8} onPress={onPress}>
       <Card style={[styles.card, style]}>
         <View style={styles.header}>
-          <Text variant="h3" color="primary" style={styles.title}>
+          <Text variant="h3" color="primary" style={[styles.title, { flex: 1, marginRight: 8 }]}>
             {bookName} {chapter}:{verseNumber}
           </Text>
+          {versionLabel ? (
+            <View style={{ backgroundColor: colors.surfaceMuted, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
+              <Text variant="caption" color="textSecondary" style={{ fontSize: 10, fontWeight: '700' }}>
+                {versionLabel}
+              </Text>
+            </View>
+          ) : null}
         </View>
         <Text variant="scriptureSmall" color="textPrimary" style={{ marginTop: spacing.xs }}>
           {segments.map((seg, i) => (

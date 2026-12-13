@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { View, StyleSheet, TextInput, ScrollView, TouchableOpacity, Switch, Share, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useLocalSearchParams, router, useNavigation } from 'expo-router';
 import { useTheme } from '../../../../src/theme';
 import { Header } from '../../../../src/components/shared/Header';
 import { ChapterView } from '../../../../src/components/scripture/ChapterView';
@@ -27,13 +27,17 @@ import { BOOK_NAMES } from '../../../../src/utils/constants';
 import { getBookName } from '../../../../src/utils/bookTranslations';
 import { getVersionAbbreviation, formatMultiVerseRef, cleanVerseText } from '../../../../src/utils/bibleUtils';
 import { getAllVersions } from '../../../../src/services/bibleService';
+import { subscribeDownloadProgress } from '../../../../src/services/bibleDownloadService';
+import { hasNonLatinScript } from '../../../../src/utils/romanizer';
+import { goBackOr } from '../../../../src/utils/navigation';
 import type { BibleVersion } from '../../../../src/types/bible';
 import type { Bookmark } from '../../../../src/types/user';
 import { Ionicons } from '@expo/vector-icons';
 
 export default function ChapterReaderScreen() {
   const { colors, spacing, borderRadius } = useTheme();
-  const { book, chapter } = useLocalSearchParams<{ book: string; chapter: string }>();
+  const navigation = useNavigation();
+  const { book, chapter, from } = useLocalSearchParams<{ book: string; chapter: string; from?: string }>();
   const parsedBook = parseInt(Array.isArray(book) ? book[0] : (book || '1'));
   const bookNumber = isNaN(parsedBook) ? 1 : Math.max(1, Math.min(66, parsedBook));
   const maxChapters = CHAPTERS_PER_BOOK[bookNumber] || 50;
@@ -47,12 +51,12 @@ export default function ChapterReaderScreen() {
     fontSize,
     setFontSize,
     setVersion,
-    currentBookNumber,
-    currentChapter,
     dualLanguageEnabled,
     secondaryVersionId,
     setDualLanguageEnabled,
     setSecondaryVersion,
+    showRomanized,
+    toggleRomanized,
     swapLanguages,
   } = useReaderStore();
   
@@ -69,8 +73,8 @@ export default function ChapterReaderScreen() {
     bookNumber,
     chapter: chapterNumber,
   });
-  const { add: addBookmark, remove: removeBookmark, removeByVerse: removeBookmarkByVerse, bookmarks, refetch: refetchBookmarks } = useBookmarks();
-  const { getNote, save: saveNote, remove: removeNote } = useNotes();
+  const { add: addBookmark, removeByVerse: removeBookmarkByVerse, bookmarks, refetch: refetchBookmarks } = useBookmarks();
+  const { getNote, save: saveNote } = useNotes({ autoFetch: false });
   const { originalWords, loadOriginalWords } = useConcordance();
   const { refs: crossRefs, loadRefs } = useCrossReferences();
 
@@ -93,26 +97,47 @@ export default function ChapterReaderScreen() {
   const [versionSheetVisible, setVersionSheetVisible] = useState(false);
   const [dualSheetVisible, setDualSheetVisible] = useState(false);
 
-  // Load active versions list
+  const loadVersions = useCallback(async () => {
+    try {
+      const all = await getAllVersions();
+      setVersions(all);
+      setDownloadedVersions(all.filter((v: BibleVersion) => v.isDownloaded));
+    } catch (e) {
+      console.error('[ChapterScreen] Error loading versions:', e);
+    }
+  }, []);
+
+  // Keep active and downloaded versions synced across tab focus, downloads, and sheets
   useEffect(() => {
-    async function loadVersions() {
-      try {
-        const all = await getAllVersions();
-        setVersions(all);
-        setDownloadedVersions(all.filter((v: BibleVersion) => v.isDownloaded));
-      } catch (e) {
-        console.error('[ChapterScreen] Error loading versions:', e);
+    loadVersions();
+    const unsubFocus = navigation.addListener('focus', loadVersions);
+    const unsubDL = subscribeDownloadProgress((prog) => {
+      if (prog.stage === 'completed') loadVersions();
+    });
+    return () => {
+      unsubFocus();
+      unsubDL();
+    };
+  }, [navigation, loadVersions]);
+
+  const hasNonLatinChapter = React.useMemo(() => {
+    if (verses.some((v) => hasNonLatinScript(v.text))) return true;
+    if (dualLanguageEnabled && secondaryVerseMap) {
+      for (const sv of secondaryVerseMap.values()) {
+        if (hasNonLatinScript(sv.text)) return true;
       }
     }
-    loadVersions();
-  }, [currentVersionId]);
+    return false;
+  }, [verses, dualLanguageEnabled, secondaryVerseMap]);
 
   // Filter bookmarks for current chapter (per verse, across all translations)
   const chapterBookmarks = React.useMemo(() => {
     return bookmarks.filter(
-      (b: Bookmark) => b.bookNumber === currentBookNumber && b.chapter === currentChapter
+      (b: Bookmark) => b.bookNumber === bookNumber && b.chapter === chapterNumber
     );
-  }, [bookmarks, currentBookNumber, currentChapter]);
+  }, [bookmarks, bookNumber, chapterNumber]);
+
+  const noteLookupRef = React.useRef(0);
 
   // Handle multi-verse selection on tap
   const handleVerseTap = (verseNumber: number) => {
@@ -129,23 +154,27 @@ export default function ChapterReaderScreen() {
   };
 
   const handleVerseLongPress = async (verseNumber: number) => {
+    const reqId = ++noteLookupRef.current;
     setSelectedVerses((prev) => {
       if (prev.includes(verseNumber)) return prev;
       return [...prev, verseNumber].sort((a, b) => a - b);
     });
     setSelectedVerse(verseNumber);
+    setNoteContent('');
+    setNoteVersionId(null);
     setStudySheetMode('actions');
 
-    // Fetch existing note for this verse
-    const existingNote = await getNote(currentBookNumber, currentChapter, verseNumber);
+    // Fetch existing note for this verse, ignoring stale responses
+    const existingNote = await getNote(bookNumber, chapterNumber, verseNumber);
+    if (reqId !== noteLookupRef.current) return;
     setNoteContent(existingNote ? existingNote.content : '');
     setNoteVersionId(existingNote ? existingNote.versionId : null);
   };
 
   const handleShareSelected = async () => {
     if (selectedVerses.length === 0) return;
-    const bookName = getBookName(currentBookNumber, currentVersionId);
-    const refStr = formatMultiVerseRef(bookName, currentChapter, selectedVerses);
+    const bookName = getBookName(bookNumber, currentVersionId);
+    const refStr = formatMultiVerseRef(bookName, chapterNumber, selectedVerses);
     const versionAbbr = getVersionAbbreviation(currentVersionId);
 
     const verseTexts = selectedVerses.map((vNum) => {
@@ -170,7 +199,7 @@ export default function ChapterReaderScreen() {
     if (selectedVerses.length === 0) return;
     try {
       for (const vNum of selectedVerses) {
-        await addBookmark(currentVersionId, currentBookNumber, currentChapter, vNum, color);
+        await addBookmark(currentVersionId, bookNumber, chapterNumber, vNum, color);
       }
       refetchBookmarks();
       setHighlightSheetVisible(false);
@@ -189,7 +218,7 @@ export default function ChapterReaderScreen() {
   const handleApplyHighlight = async (color: string) => {
     if (selectedVerse === null) return;
     try {
-      await addBookmark(currentVersionId, currentBookNumber, currentChapter, selectedVerse, color);
+      await addBookmark(currentVersionId, bookNumber, chapterNumber, selectedVerse, color);
       refetchBookmarks();
       setStudySheetMode('none');
       setSelectedVerses([]);
@@ -202,7 +231,7 @@ export default function ChapterReaderScreen() {
   const handleRemoveHighlight = async () => {
     if (selectedVerse === null) return;
     try {
-      await removeBookmarkByVerse(currentBookNumber, currentChapter, selectedVerse);
+      await removeBookmarkByVerse(bookNumber, chapterNumber, selectedVerse);
       refetchBookmarks();
     } catch (e) {
       console.error(e);
@@ -215,7 +244,7 @@ export default function ChapterReaderScreen() {
   const handleSaveNote = async () => {
     if (selectedVerse === null) return;
     try {
-      await saveNote(currentVersionId, currentBookNumber, currentChapter, selectedVerse, noteContent);
+      await saveNote(currentVersionId, bookNumber, chapterNumber, selectedVerse, noteContent);
       setStudySheetMode('none');
     } catch (e) {
       Alert.alert('Error', 'Failed to save the note.');
@@ -224,13 +253,13 @@ export default function ChapterReaderScreen() {
 
   const handleOpenOriginalStudy = () => {
     if (selectedVerse === null) return;
-    loadOriginalWords(currentBookNumber, currentChapter, selectedVerse);
+    loadOriginalWords(bookNumber, chapterNumber, selectedVerse);
     setStudySheetMode('concordance');
   };
 
   const handleOpenCrossRefs = () => {
     if (selectedVerse === null) return;
-    loadRefs(currentBookNumber, currentChapter, selectedVerse, currentVersionId);
+    loadRefs(bookNumber, chapterNumber, selectedVerse, currentVersionId);
     setStudySheetMode('cross_refs');
   };
 
@@ -259,9 +288,13 @@ export default function ChapterReaderScreen() {
   };
 
   const handleBack = () => {
-    router.replace({
+    if (from === 'search') {
+      router.navigate('/(tabs)/search');
+      return;
+    }
+    goBackOr({
       pathname: '/(tabs)/read/[book]',
-      params: { book: currentBookNumber.toString() },
+      params: { book: bookNumber.toString() },
     });
   };
 
@@ -283,7 +316,10 @@ export default function ChapterReaderScreen() {
         toolbar={
           <>
             <TouchableOpacity
-              onPress={() => setVersionSheetVisible(true)}
+              onPress={() => {
+                loadVersions();
+                setVersionSheetVisible(true);
+              }}
               accessibilityRole="button"
               accessibilityLabel={`Translation: ${getVersionAbbreviation(currentVersionId)}. Change translation`}
               style={[
@@ -298,7 +334,10 @@ export default function ChapterReaderScreen() {
 
             {/* Dual Language Badge */}
             <TouchableOpacity
-              onPress={() => setDualSheetVisible(true)}
+              onPress={() => {
+                loadVersions();
+                setDualSheetVisible(true);
+              }}
               accessibilityRole="button"
               accessibilityLabel={
                 dualLanguageEnabled && secondaryVersionId
@@ -330,6 +369,30 @@ export default function ChapterReaderScreen() {
                   : '+ Dual'}
               </Text>
             </TouchableOpacity>
+
+            {hasNonLatinChapter && (
+              <TouchableOpacity
+                onPress={toggleRomanized}
+                accessibilityRole="button"
+                accessibilityLabel={showRomanized ? 'Hide Romanized English letters' : 'Show Romanized English letters'}
+                style={[
+                  styles.dualBadge,
+                  showRomanized
+                    ? { backgroundColor: colors.primary, borderColor: colors.primary }
+                    : { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <Text
+                  variant="caption"
+                  style={[
+                    styles.dualBadgeText,
+                    { color: showRomanized ? colors.textInverse : colors.primary },
+                  ]}
+                >
+                  Aa Rom
+                </Text>
+              </TouchableOpacity>
+            )}
 
             <View style={[styles.fontControlGroup, { borderColor: colors.border, backgroundColor: colors.surface }]}>
               <TouchableOpacity
@@ -370,34 +433,35 @@ export default function ChapterReaderScreen() {
         secondaryVerseMap={secondaryVerseMap}
         secondaryVersionAbbr={secondaryVersionId ? getVersionAbbreviation(secondaryVersionId) : undefined}
         isDualMode={dualLanguageEnabled}
+        showRomanized={showRomanized}
         loading={loading}
         error={chapterError}
         onRetry={reloadChapter}
         onNextChapter={() => {
-          const maxChapters = CHAPTERS_PER_BOOK[currentBookNumber] || 50;
-          if (currentChapter < maxChapters) {
+          const maxChap = CHAPTERS_PER_BOOK[bookNumber] || 50;
+          if (chapterNumber < maxChap) {
             router.replace({
               pathname: '/(tabs)/read/[book]/[chapter]',
-              params: { book: currentBookNumber.toString(), chapter: (currentChapter + 1).toString() },
+              params: { book: bookNumber.toString(), chapter: (chapterNumber + 1).toString() },
             });
-          } else if (currentBookNumber < 66) {
+          } else if (bookNumber < 66) {
             router.replace({
               pathname: '/(tabs)/read/[book]/[chapter]',
-              params: { book: (currentBookNumber + 1).toString(), chapter: '1' },
+              params: { book: (bookNumber + 1).toString(), chapter: '1' },
             });
           }
         }}
         onPrevChapter={() => {
-          if (currentChapter > 1) {
+          if (chapterNumber > 1) {
             router.replace({
               pathname: '/(tabs)/read/[book]/[chapter]',
-              params: { book: currentBookNumber.toString(), chapter: (currentChapter - 1).toString() },
+              params: { book: bookNumber.toString(), chapter: (chapterNumber - 1).toString() },
             });
-          } else if (currentBookNumber > 1) {
-            const prevBookChapters = CHAPTERS_PER_BOOK[currentBookNumber - 1] || 1;
+          } else if (bookNumber > 1) {
+            const prevBookChapters = CHAPTERS_PER_BOOK[bookNumber - 1] || 1;
             router.replace({
               pathname: '/(tabs)/read/[book]/[chapter]',
-              params: { book: (currentBookNumber - 1).toString(), chapter: prevBookChapters.toString() },
+              params: { book: (bookNumber - 1).toString(), chapter: prevBookChapters.toString() },
             });
           }
         }}
@@ -417,7 +481,7 @@ export default function ChapterReaderScreen() {
         >
           <View style={styles.floatingRefInfo}>
             <Text variant="bodySmall" color="primary" style={{ fontWeight: 'bold' }}>
-              {formatMultiVerseRef(getBookName(currentBookNumber, currentVersionId), currentChapter, selectedVerses)}
+              {formatMultiVerseRef(getBookName(bookNumber, currentVersionId), chapterNumber, selectedVerses)}
             </Text>
             <Text variant="caption" color="textSecondary">
               {selectedVerses.length} {selectedVerses.length === 1 ? 'verse' : 'verses'} selected • {getVersionAbbreviation(currentVersionId)}
@@ -503,13 +567,13 @@ export default function ChapterReaderScreen() {
           studySheetMode === 'actions'
             ? selectedVerse !== null ? `Verse ${selectedVerse} Study` : 'Verse Study'
             : studySheetMode === 'concordance'
-            ? `Word Study: ${getBookName(currentBookNumber, currentVersionId)} ${currentChapter}:${selectedVerse}`
+            ? `Word Study: ${getBookName(bookNumber, currentVersionId)} ${chapterNumber}:${selectedVerse}`
             : studySheetMode === 'strongs'
             ? `Strong's Dictionary: ${strongsNumber}`
             : studySheetMode === 'cross_refs'
-            ? `Cross References: ${getBookName(currentBookNumber, currentVersionId)} ${currentChapter}:${selectedVerse}`
+            ? `Cross References: ${getBookName(bookNumber, currentVersionId)} ${chapterNumber}:${selectedVerse}`
             : studySheetMode === 'parallel'
-            ? `Compare Translations: ${getBookName(currentBookNumber, currentVersionId)} ${currentChapter}:${selectedVerse}`
+            ? `Compare Translations: ${getBookName(bookNumber, currentVersionId)} ${chapterNumber}:${selectedVerse}`
             : undefined
         }
         scrollable={studySheetMode !== 'parallel'}
@@ -629,8 +693,8 @@ export default function ChapterReaderScreen() {
 
         {studySheetMode === 'parallel' && selectedVerse !== null && (
           <ParallelView
-            bookNumber={currentBookNumber}
-            chapter={currentChapter}
+            bookNumber={bookNumber}
+            chapter={chapterNumber}
             verseNumber={selectedVerse}
             downloadedVersions={downloadedVersions}
             fontSize={fontSize}
@@ -653,6 +717,7 @@ export default function ChapterReaderScreen() {
             setVersion(v);
             setVersionSheetVisible(false);
           }}
+          onVersionsUpdated={loadVersions}
           onClose={() => setVersionSheetVisible(false)}
         />
       </BottomSheet>

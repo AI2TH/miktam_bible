@@ -1,23 +1,17 @@
 /**
  * Global Bible Catalog for Miktam Bible
  * 
- * Shows ONLY and EXACTLY what is hosted, verified, and populated with real Scripture in AI2TH database repositories:
- * - AI2TH/bible_db
- * - AI2TH/bible_db_languages_a_f
- * - AI2TH/bible_db_languages_g_m
- * - AI2TH/bible_db_languages_n_s
- * - AI2TH/bible_db_languages_t_z
- * 
- * Total Languages: 1,279
- * Total Versions: 2,633
+ * Sourced from AI2TH database repositories and normalized so split ISO codes
+ * (e.g. `jap`/`jpn`, `fre`/`fra`, `ger`/`deu`) share canonical language buckets,
+ * full OT+NT editions surface first, and downloadable English Romanized editions
+ * are included alongside native-script Bibles.
  */
 
 import {
   REMOTE_BIBLE_LANGUAGES,
   REMOTE_BIBLE_VERSIONS,
-  RemoteLanguage,
-  RemoteVersionItem,
 } from './remoteBibleCatalog';
+import { buildNormalizedCatalog } from './catalogNormalization';
 
 export interface GlobalLanguage {
   code: string;
@@ -38,6 +32,11 @@ export interface GlobalVersionCatalogItem {
   source?: string;
 }
 
-export const GLOBAL_LANGUAGES: GlobalLanguage[] = REMOTE_BIBLE_LANGUAGES;
+const normalizedCatalog = buildNormalizedCatalog(
+  REMOTE_BIBLE_VERSIONS,
+  REMOTE_BIBLE_LANGUAGES
+);
 
-export const GLOBAL_BIBLE_VERSIONS: GlobalVersionCatalogItem[] = REMOTE_BIBLE_VERSIONS;
+export const GLOBAL_LANGUAGES: GlobalLanguage[] = normalizedCatalog.languages;
+
+export const GLOBAL_BIBLE_VERSIONS: GlobalVersionCatalogItem[] = normalizedCatalog.versions;

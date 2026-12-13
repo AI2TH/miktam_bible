@@ -186,7 +186,8 @@ export async function getVersesByStrongs(
        AND v.verse_number = ow.verse_number
        AND LOWER(v.version_id) = ?
      WHERE ow.strongs_number = ?
-     ORDER BY ow.book_number, ow.chapter, ow.verse_number`,
+     ORDER BY ow.book_number, ow.chapter, ow.verse_number
+     LIMIT 300`,
     [normVersion, strongsNumber]
   );
   return rows.map(r => ({

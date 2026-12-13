@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { useAudioRecorder, requestRecordingPermissionsAsync, RecordingOptions } from 'expo-audio';
+import { useAudioRecorder, requestRecordingPermissionsAsync, setAudioModeAsync, RecordingOptions } from 'expo-audio';
 import { Platform } from 'react-native';
 import * as recordingService from '../services/recordingService';
 import { transcribeAudio, loadWhisperModel } from '../ai/whisperEngine';
@@ -64,6 +64,11 @@ export function useRecorder() {
       if (!permission.granted) {
         throw new Error('Microphone permission not granted');
       }
+
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+      });
 
       await recorder.prepareToRecordAsync();
       recorder.record();
@@ -160,7 +165,14 @@ export function useRecorder() {
 
     try {
       await recorder.stop();
+      await setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
+      }).catch(() => {});
       const uri = recorder.uri || '';
+      if (!uri) {
+        throw new Error('No audio file was saved by the recorder');
+      }
       const calculatedDuration = startTimeRef.current > 0 
         ? Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000))
         : durationSecs;

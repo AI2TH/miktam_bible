@@ -1,5 +1,17 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, TouchableOpacity, TextInput, Switch, Modal } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  TouchableOpacity,
+  TextInput,
+  Switch,
+  Modal,
+  ScrollView,
+  KeyboardAvoidingView,
+  Platform,
+  useWindowDimensions,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme';
 import { Text } from '../ui/Text';
 import { Card } from '../ui/Card';
@@ -32,6 +44,9 @@ export function ChurchMeetingPlanner({
   onDeleteEvent,
 }: ChurchMeetingPlannerProps) {
   const { colors, spacing, borderRadius } = useTheme();
+  const { height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const modalMaxHeight = Math.max(360, windowHeight - Math.max(insets.top, 16) - Math.max(insets.bottom, 16) - 24);
 
   // Modal form state
   const [modalVisible, setModalVisible] = useState(false);
@@ -179,10 +194,20 @@ export function ChurchMeetingPlanner({
       <Modal
         visible={modalVisible}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => setModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={[
+            styles.modalOverlay,
+            {
+              paddingTop: Math.max(insets.top, 12),
+              paddingBottom: Math.max(insets.bottom, 12),
+            },
+          ]}
+        >
           <View
             style={[
               styles.modalContent,
@@ -190,151 +215,161 @@ export function ChurchMeetingPlanner({
                 backgroundColor: colors.background,
                 borderColor: colors.border,
                 borderRadius: borderRadius.lg,
+                maxHeight: modalMaxHeight,
+                padding: 0,
+                overflow: 'hidden',
               },
             ]}
           >
-            <View style={styles.modalHeader}>
-              <Text variant="h2">Schedule Church Meeting</Text>
+            <View style={[styles.modalHeader, { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }]}>
+              <Text variant="h2" style={{ flex: 1, marginRight: 8 }}>Schedule Church Meeting</Text>
               <TouchableOpacity onPress={() => setModalVisible(false)}>
                 <Ionicons name="close" size={24} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
 
-            <Text variant="caption" color="textSecondary" style={{ marginBottom: spacing.md }}>
-              Set for {formattedDate}
-            </Text>
+            <ScrollView
+              style={{ flexShrink: 1 }}
+              contentContainerStyle={{ padding: 18 }}
+              showsVerticalScrollIndicator={true}
+              keyboardShouldPersistTaps="handled"
+            >
+              <Text variant="caption" color="textSecondary" style={{ marginBottom: spacing.md }}>
+                Set for {formattedDate}
+              </Text>
 
-            {/* Presets */}
-            <View style={[styles.presetsWrap, { marginBottom: spacing.md }]}>
-              {MEETING_PRESETS.map((p, idx) => (
-                <TouchableOpacity
-                  key={idx}
-                  onPress={() => setTitle(p)}
-                  style={[
-                    styles.presetChip,
-                    {
-                      backgroundColor: title === p ? colors.primary : colors.surface,
-                      borderColor: colors.border,
-                      borderRadius: borderRadius.full,
-                    },
-                  ]}
-                >
-                  <Text
-                    variant="caption"
-                    color={title === p ? 'inverse' : 'textPrimary'}
+              {/* Presets */}
+              <View style={[styles.presetsWrap, { marginBottom: spacing.md }]}>
+                {MEETING_PRESETS.map((p, idx) => (
+                  <TouchableOpacity
+                    key={idx}
+                    onPress={() => setTitle(p)}
+                    style={[
+                      styles.presetChip,
+                      {
+                        backgroundColor: title === p ? colors.primary : colors.surface,
+                        borderColor: colors.border,
+                        borderRadius: borderRadius.full,
+                      },
+                    ]}
                   >
-                    {p}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            {/* Title */}
-            <Text variant="bodySmall" style={{ fontWeight: 'bold', marginBottom: 4 }}>
-              Meeting Title
-            </Text>
-            <TextInput
-              style={[
-                styles.modalInput,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.border,
-                  color: colors.textPrimary,
-                  borderRadius: borderRadius.md,
-                },
-              ]}
-              value={title}
-              onChangeText={setTitle}
-              placeholder="e.g. Sunday Morning Worship"
-              placeholderTextColor={colors.textTertiary}
-            />
-
-            {/* Time & Location */}
-            <View style={styles.formRow}>
-              <View style={{ flex: 1 }}>
-                <Text variant="bodySmall" style={{ fontWeight: 'bold', marginBottom: 4 }}>
-                  Time
-                </Text>
-                <TextInput
-                  style={[
-                    styles.modalInput,
-                    {
-                      backgroundColor: colors.surface,
-                      borderColor: colors.border,
-                      color: colors.textPrimary,
-                      borderRadius: borderRadius.md,
-                    },
-                  ]}
-                  value={time}
-                  onChangeText={setTime}
-                  placeholder="10:00 AM"
-                  placeholderTextColor={colors.textTertiary}
-                />
+                    <Text
+                      variant="caption"
+                      color={title === p ? 'inverse' : 'textPrimary'}
+                    >
+                      {p}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
               </View>
 
-              <View style={{ flex: 1 }}>
-                <Text variant="bodySmall" style={{ fontWeight: 'bold', marginBottom: 4 }}>
-                  Location / Venue
-                </Text>
-                <TextInput
-                  style={[
-                    styles.modalInput,
-                    {
-                      backgroundColor: colors.surface,
-                      borderColor: colors.border,
-                      color: colors.textPrimary,
-                      borderRadius: borderRadius.md,
-                    },
-                  ]}
-                  value={location}
-                  onChangeText={setLocation}
-                  placeholder="Sanctuary / Room"
-                  placeholderTextColor={colors.textTertiary}
-                />
-              </View>
-            </View>
-
-            {/* Notes */}
-            <Text variant="bodySmall" style={{ fontWeight: 'bold', marginBottom: 4 }}>
-              Notes / Agenda
-            </Text>
-            <TextInput
-              style={[
-                styles.modalInput,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.border,
-                  color: colors.textPrimary,
-                  borderRadius: borderRadius.md,
-                  height: 60,
-                },
-              ]}
-              value={notes}
-              onChangeText={setNotes}
-              placeholder="Bring hymn book, fast and pray..."
-              placeholderTextColor={colors.textTertiary}
-              multiline
-            />
-
-            {/* Reminder Toggle */}
-            <View style={styles.switchRow}>
-              <View>
-                <Text variant="body" style={{ fontWeight: '600' }}>
-                  Notification Reminder
-                </Text>
-                <Text variant="caption" color="textSecondary">
-                  Notify me before meeting starts
-                </Text>
-              </View>
-              <Switch
-                value={reminder}
-                onValueChange={setReminder}
-                trackColor={{ false: colors.surfaceElevated, true: colors.primary }}
+              {/* Title */}
+              <Text variant="bodySmall" style={{ fontWeight: 'bold', marginBottom: 4 }}>
+                Meeting Title
+              </Text>
+              <TextInput
+                style={[
+                  styles.modalInput,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                    color: colors.textPrimary,
+                    borderRadius: borderRadius.md,
+                  },
+                ]}
+                value={title}
+                onChangeText={setTitle}
+                placeholder="e.g. Sunday Morning Worship"
+                placeholderTextColor={colors.textTertiary}
               />
-            </View>
+
+              {/* Time & Location */}
+              <View style={styles.formRow}>
+                <View style={{ flex: 1 }}>
+                  <Text variant="bodySmall" style={{ fontWeight: 'bold', marginBottom: 4 }}>
+                    Time
+                  </Text>
+                  <TextInput
+                    style={[
+                      styles.modalInput,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                        color: colors.textPrimary,
+                        borderRadius: borderRadius.md,
+                      },
+                    ]}
+                    value={time}
+                    onChangeText={setTime}
+                    placeholder="10:00 AM"
+                    placeholderTextColor={colors.textTertiary}
+                  />
+                </View>
+
+                <View style={{ flex: 1 }}>
+                  <Text variant="bodySmall" style={{ fontWeight: 'bold', marginBottom: 4 }}>
+                    Location / Venue
+                  </Text>
+                  <TextInput
+                    style={[
+                      styles.modalInput,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                        color: colors.textPrimary,
+                        borderRadius: borderRadius.md,
+                      },
+                    ]}
+                    value={location}
+                    onChangeText={setLocation}
+                    placeholder="Sanctuary / Room"
+                    placeholderTextColor={colors.textTertiary}
+                  />
+                </View>
+              </View>
+
+              {/* Notes */}
+              <Text variant="bodySmall" style={{ fontWeight: 'bold', marginBottom: 4 }}>
+                Notes / Agenda
+              </Text>
+              <TextInput
+                style={[
+                  styles.modalInput,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                    color: colors.textPrimary,
+                    borderRadius: borderRadius.md,
+                    height: 64,
+                  },
+                ]}
+                value={notes}
+                onChangeText={setNotes}
+                placeholder="Bring hymn book, fast and pray..."
+                placeholderTextColor={colors.textTertiary}
+                multiline
+              />
+
+              {/* Reminder Toggle */}
+              <View style={styles.switchRow}>
+                <View style={{ flex: 1, marginRight: 8 }}>
+                  <Text variant="body" style={{ fontWeight: '600' }}>
+                    Notification Reminder
+                  </Text>
+                  <Text variant="caption" color="textSecondary">
+                    Notify me before meeting starts
+                  </Text>
+                </View>
+                <Switch
+                  value={reminder}
+                  onValueChange={setReminder}
+                  trackColor={{ false: colors.surfaceElevated, true: colors.primary }}
+                />
+              </View>
+            </ScrollView>
 
             {/* Actions */}
-            <View style={styles.modalActions}>
+            <View style={[styles.modalActions, { marginTop: 0, padding: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }]}>
               <Button
                 label="Cancel"
                 onPress={() => setModalVisible(false)}
@@ -349,7 +384,7 @@ export function ChurchMeetingPlanner({
               />
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </Card>
   );

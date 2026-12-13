@@ -8,7 +8,11 @@ import {
   TextInput,
   ScrollView,
   FlatList,
+  KeyboardAvoidingView,
+  Platform,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme';
 import { Text } from '../ui/Text';
 import { Card } from '../ui/Card';
@@ -528,6 +532,9 @@ export function ReadingPlanSection({
   onNavigateToReading,
 }: ReadingPlanSectionProps) {
   const { colors, spacing, borderRadius } = useTheme();
+  const { height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const modalMaxHeight = Math.max(360, windowHeight - Math.max(insets.top, 16) - Math.max(insets.bottom, 16) - 24);
 
   // Selector modal state
   const [selectorVisible, setSelectorVisible] = useState(false);
@@ -721,7 +728,7 @@ export function ReadingPlanSection({
         <Card style={styles.activePlanCard} bordered>
           {/* Header */}
           <View style={styles.activePlanHeader}>
-            <View>
+            <View style={{ flex: 1, marginRight: 10 }}>
               <Text variant="h3" style={{ fontWeight: '700', color: colors.primary }}>
                 {plan.title}
               </Text>
@@ -961,8 +968,8 @@ export function ReadingPlanSection({
                 size={18}
                 color={activeReminderOn ? colors.primary : colors.textTertiary}
               />
-              <View style={{ flexShrink: 1 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <View style={{ flex: 1, marginRight: 8 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
                   <Text variant="caption" color="textPrimary" style={{ fontWeight: '700' }}>
                     {activeReminderOn ? `Daily reminder: ${activeReminderLabel}` : 'Reminder: off. Set a time'}
                   </Text>
@@ -993,175 +1000,211 @@ export function ReadingPlanSection({
       <Modal
         visible={selectorVisible}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => setSelectorVisible(false)}
       >
-        <View style={styles.modalOverlay}>
-          <ScrollView
-            contentContainerStyle={[
-              styles.modalContent,
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={[
+            styles.modalOverlay,
+            {
+              paddingTop: Math.max(insets.top, 12),
+              paddingBottom: Math.max(insets.bottom, 12),
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.modalCard,
               {
                 backgroundColor: colors.background,
                 borderColor: colors.border,
                 borderRadius: borderRadius.lg,
+                maxHeight: modalMaxHeight,
               },
             ]}
           >
-            <View style={styles.modalHeader}>
-              <Text variant="h2">Configure Reading Planner</Text>
-              <TouchableOpacity onPress={() => setSelectorVisible(false)}>
+            <View style={[styles.modalHeader, { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }]}>
+              <Text variant="h2" style={{ flex: 1, marginRight: 8 }}>
+                Configure Reading Planner
+              </Text>
+              <TouchableOpacity
+                onPress={() => setSelectorVisible(false)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
                 <Ionicons name="close" size={24} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
 
-            <Text variant="h3" color="primary" style={{ marginTop: 8, fontWeight: '700' }}>
-              {READING_PLAN_DEFINITIONS[selectedPlanType]?.title}
-            </Text>
-            <Text variant="bodySmall" color="textSecondary" style={{ marginBottom: spacing.sm }}>
-              {READING_PLAN_DEFINITIONS[selectedPlanType]?.description}
-            </Text>
-
-            {/* Curriculum Preview (First 5 Days) */}
-            <View
-              style={[
-                styles.previewContainer,
-                { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-              ]}
+            <ScrollView
+              style={{ flexShrink: 1 }}
+              contentContainerStyle={{ paddingHorizontal: 18, paddingVertical: 12 }}
+              showsVerticalScrollIndicator={true}
+              keyboardShouldPersistTaps="handled"
+              nestedScrollEnabled={true}
             >
-              <View style={styles.previewHeader}>
-                <Ionicons name="list-outline" size={15} color={colors.primary} />
-                <Text variant="caption" color="primary" style={{ fontWeight: '700' }}>
-                  CURRICULUM PREVIEW (FIRST 5 DAYS):
-                </Text>
-              </View>
-              {previewSchedule.map((p) => (
-                <View key={p.dayNumber} style={styles.previewRow}>
-                  <Text variant="caption" style={{ fontWeight: '700', width: 48 }} color="textSecondary">
-                    Day {p.dayNumber}:
-                  </Text>
-                  <Text variant="caption" color="textPrimary" style={{ flex: 1, fontWeight: '600' }}>
-                    {p.readingLabel}
-                  </Text>
-                </View>
-              ))}
-            </View>
+              <Text variant="h3" color="primary" style={{ fontWeight: '700' }}>
+                {READING_PLAN_DEFINITIONS[selectedPlanType]?.title}
+              </Text>
+              <Text variant="bodySmall" color="textSecondary" style={{ marginBottom: spacing.sm }}>
+                {READING_PLAN_DEFINITIONS[selectedPlanType]?.description}
+              </Text>
 
-            {/* Custom Generator Form */}
-            {selectedPlanType === 'custom' && (
+              {/* Curriculum Preview (First 5 Days) */}
               <View
                 style={[
-                  styles.customForm,
-                  { borderColor: colors.border, backgroundColor: colors.surface + '60' },
+                  styles.previewContainer,
+                  { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
                 ]}
               >
-                <Text variant="bodySmall" style={{ fontWeight: 'bold', marginBottom: 4 }}>
-                  Planner Name:
-                </Text>
-                <TextInput
-                  style={[
-                    styles.input,
-                    {
-                      backgroundColor: colors.surface,
-                      borderColor: colors.border,
-                      color: colors.textPrimary,
-                    },
-                  ]}
-                  value={customTitle}
-                  onChangeText={setCustomTitle}
-                  placeholder="e.g. My 40-Day Gospel Journey"
-                  placeholderTextColor={colors.textTertiary}
-                />
-
-                <Text variant="bodySmall" style={{ fontWeight: 'bold', marginTop: 8, marginBottom: 4 }}>
-                  Total Duration (Days):
-                </Text>
-                <TextInput
-                  style={[
-                    styles.input,
-                    {
-                      backgroundColor: colors.surface,
-                      borderColor: colors.border,
-                      color: colors.textPrimary,
-                    },
-                  ]}
-                  value={customDaysStr}
-                  onChangeText={setCustomDaysStr}
-                  keyboardType="numeric"
-                  placeholder="e.g. 30, 45, 90, 180"
-                  placeholderTextColor={colors.textTertiary}
-                />
-
-                <Text variant="bodySmall" style={{ fontWeight: 'bold', marginTop: 8, marginBottom: 4 }}>
-                  Scripture Scope:
-                </Text>
-                <View style={{ gap: 4 }}>
-                  {SCOPE_OPTIONS.map((sc) => (
-                    <TouchableOpacity
-                      key={sc.id}
-                      onPress={() => setCustomScope(sc.id)}
-                      style={[
-                        styles.scopeOption,
-                        {
-                          backgroundColor:
-                            customScope === sc.id ? colors.primary + '20' : colors.surface,
-                          borderColor: customScope === sc.id ? colors.primary : colors.border,
-                        },
-                      ]}
-                    >
-                      <Ionicons
-                        name={customScope === sc.id ? 'radio-button-on' : 'radio-button-off'}
-                        size={16}
-                        color={customScope === sc.id ? colors.primary : colors.textTertiary}
-                      />
-                      <Text
-                        variant="caption"
-                        style={{ fontWeight: customScope === sc.id ? 'bold' : 'normal' }}
-                        color={customScope === sc.id ? 'primary' : 'textPrimary'}
-                      >
-                        {sc.label}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </View>
-            )}
-
-            {/* Notification Reminder Switch */}
-            <View style={styles.modalSwitchRow}>
-              <View style={{ flex: 1 }}>
-                <Text variant="body" style={{ fontWeight: '600' }}>
-                  Daily Scripture Reminder
-                </Text>
-                <Text variant="caption" color="textSecondary">
-                  {reminderEnabled && reminderTime
-                    ? `Reminder at ${formatTo12Hour(reminderTime)} with the day's reading`
-                    : 'Reminder: off. Set a time'}
-                </Text>
-              </View>
-              <Switch
-                value={reminderEnabled}
-                onValueChange={setReminderEnabled}
-                trackColor={{ false: colors.surfaceElevated, true: colors.primary }}
-              />
-            </View>
-
-            {/* Custom Notification Time Picker */}
-            {reminderEnabled && (
-              <View style={{ marginVertical: spacing.sm }}>
-                <Text variant="bodySmall" style={{ fontWeight: 'bold', marginBottom: 6 }}>
-                  Choose Notification Time:
-                </Text>
-                <CustomTimeSelector value={reminderTime} onChange={setReminderTime} />
-                {!reminderTime && (
-                  <Text variant="caption" color="textTertiary" style={{ marginTop: 6 }}>
-                    Pick a time to turn the reminder on. Without one, no reminder is sent.
+                <View style={styles.previewHeader}>
+                  <Ionicons name="list-outline" size={15} color={colors.primary} />
+                  <Text variant="caption" color="primary" style={{ fontWeight: '700', flexShrink: 1 }}>
+                    CURRICULUM PREVIEW (FIRST 5 DAYS):
                   </Text>
-                )}
-                <RepeatUntilDoneSelector value={reminderRepeatHours} onChange={setReminderRepeatHours} />
+                </View>
+                {previewSchedule.map((p) => (
+                  <View key={p.dayNumber} style={styles.previewRow}>
+                    <Text variant="caption" style={{ fontWeight: '700', width: 48 }} color="textSecondary">
+                      Day {p.dayNumber}:
+                    </Text>
+                    <Text variant="caption" color="textPrimary" style={{ flex: 1, fontWeight: '600' }}>
+                      {p.readingLabel}
+                    </Text>
+                  </View>
+                ))}
               </View>
-            )}
 
-            <View style={styles.modalActions}>
+              {/* Custom Generator Form */}
+              {selectedPlanType === 'custom' && (
+                <View
+                  style={[
+                    styles.customForm,
+                    { borderColor: colors.border, backgroundColor: colors.surface + '60' },
+                  ]}
+                >
+                  <Text variant="bodySmall" style={{ fontWeight: 'bold', marginBottom: 4 }}>
+                    Planner Name:
+                  </Text>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                        color: colors.textPrimary,
+                      },
+                    ]}
+                    value={customTitle}
+                    onChangeText={setCustomTitle}
+                    placeholder="e.g. My 40-Day Gospel Journey"
+                    placeholderTextColor={colors.textTertiary}
+                  />
+
+                  <Text variant="bodySmall" style={{ fontWeight: 'bold', marginTop: 8, marginBottom: 4 }}>
+                    Total Duration (Days):
+                  </Text>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                        color: colors.textPrimary,
+                      },
+                    ]}
+                    value={customDaysStr}
+                    onChangeText={setCustomDaysStr}
+                    keyboardType="numeric"
+                    placeholder="e.g. 30, 45, 90, 180"
+                    placeholderTextColor={colors.textTertiary}
+                  />
+
+                  <Text variant="bodySmall" style={{ fontWeight: 'bold', marginTop: 8, marginBottom: 4 }}>
+                    Scripture Scope:
+                  </Text>
+                  <View style={{ gap: 4 }}>
+                    {SCOPE_OPTIONS.map((sc) => (
+                      <TouchableOpacity
+                        key={sc.id}
+                        onPress={() => setCustomScope(sc.id)}
+                        style={[
+                          styles.scopeOption,
+                          {
+                            backgroundColor:
+                              customScope === sc.id ? colors.primary + '20' : colors.surface,
+                            borderColor: customScope === sc.id ? colors.primary : colors.border,
+                          },
+                        ]}
+                      >
+                        <Ionicons
+                          name={customScope === sc.id ? 'radio-button-on' : 'radio-button-off'}
+                          size={16}
+                          color={customScope === sc.id ? colors.primary : colors.textTertiary}
+                        />
+                        <Text
+                          variant="caption"
+                          style={{ fontWeight: customScope === sc.id ? 'bold' : 'normal', flexShrink: 1 }}
+                          color={customScope === sc.id ? 'primary' : 'textPrimary'}
+                        >
+                          {sc.label}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+              )}
+
+              {/* Notification Reminder Switch */}
+              <View style={styles.modalSwitchRow}>
+                <View style={{ flex: 1, marginRight: 8 }}>
+                  <Text variant="body" style={{ fontWeight: '600' }}>
+                    Daily Scripture Reminder
+                  </Text>
+                  <Text variant="caption" color="textSecondary">
+                    {reminderEnabled && reminderTime
+                      ? `Reminder at ${formatTo12Hour(reminderTime)} with the day's reading`
+                      : 'Reminder: off. Set a time'}
+                  </Text>
+                </View>
+                <Switch
+                  value={reminderEnabled}
+                  onValueChange={setReminderEnabled}
+                  trackColor={{ false: colors.surfaceElevated, true: colors.primary }}
+                />
+              </View>
+
+              {/* Custom Notification Time Picker */}
+              {reminderEnabled && (
+                <View style={{ marginVertical: spacing.xs }}>
+                  <Text variant="bodySmall" style={{ fontWeight: 'bold', marginBottom: 6 }}>
+                    Choose Notification Time:
+                  </Text>
+                  <CustomTimeSelector value={reminderTime} onChange={setReminderTime} />
+                  {!reminderTime && (
+                    <Text variant="caption" color="textTertiary" style={{ marginTop: 6 }}>
+                      Pick a time to turn the reminder on. Without one, no reminder is sent.
+                    </Text>
+                  )}
+                  <RepeatUntilDoneSelector value={reminderRepeatHours} onChange={setReminderRepeatHours} />
+                </View>
+              )}
+            </ScrollView>
+
+            <View
+              style={[
+                styles.modalActions,
+                {
+                  marginTop: 0,
+                  paddingHorizontal: 18,
+                  paddingTop: 12,
+                  paddingBottom: 16,
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderTopColor: colors.border,
+                },
+              ]}
+            >
               <Button
                 label="Cancel"
                 onPress={() => setSelectorVisible(false)}
@@ -1175,45 +1218,77 @@ export function ReadingPlanSection({
                 style={{ flex: 1 }}
               />
             </View>
-          </ScrollView>
-        </View>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* MODAL 2: Change Reminder Time for Active Plan */}
       <Modal
         visible={editTimeModalVisible}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => setEditTimeModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <View
+          style={[
+            styles.modalOverlay,
+            {
+              paddingTop: Math.max(insets.top, 12),
+              paddingBottom: Math.max(insets.bottom, 12),
+            },
+          ]}
+        >
           <View
             style={[
-              styles.editTimeModalContent,
+              styles.modalCard,
               {
                 backgroundColor: colors.background,
                 borderColor: colors.border,
                 borderRadius: borderRadius.lg,
+                maxHeight: modalMaxHeight,
               },
             ]}
           >
-            <View style={styles.modalHeader}>
-              <Text variant="h3" style={{ fontWeight: '700' }}>
+            <View style={[styles.modalHeader, { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }]}>
+              <Text variant="h3" style={{ fontWeight: '700', flex: 1, marginRight: 8 }}>
                 Set Notification Time
               </Text>
-              <TouchableOpacity onPress={() => setEditTimeModalVisible(false)}>
+              <TouchableOpacity
+                onPress={() => setEditTimeModalVisible(false)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
                 <Ionicons name="close" size={22} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
 
-            <Text variant="caption" color="textSecondary" style={{ marginVertical: 6 }}>
-              Select the exact time of day when you want your daily Bible reading reminder to fire.
-            </Text>
+            <ScrollView
+              style={{ flexShrink: 1 }}
+              contentContainerStyle={{ paddingHorizontal: 18, paddingVertical: 12 }}
+              showsVerticalScrollIndicator={true}
+              keyboardShouldPersistTaps="handled"
+            >
+              <Text variant="caption" color="textSecondary" style={{ marginBottom: 10 }}>
+                Select the exact time of day when you want your daily Bible reading reminder to fire.
+              </Text>
 
-            <CustomTimeSelector value={editTimeValue} onChange={setEditTimeValue} />
-            <RepeatUntilDoneSelector value={editRepeatHours} onChange={setEditRepeatHours} />
+              <CustomTimeSelector value={editTimeValue} onChange={setEditTimeValue} />
+              <RepeatUntilDoneSelector value={editRepeatHours} onChange={setEditRepeatHours} />
+            </ScrollView>
 
-            <View style={styles.modalActions}>
+            <View
+              style={[
+                styles.modalActions,
+                {
+                  marginTop: 0,
+                  paddingHorizontal: 18,
+                  paddingTop: 12,
+                  paddingBottom: 16,
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderTopColor: colors.border,
+                },
+              ]}
+            >
               {activeReminderOn ? (
                 <Button
                   label="Turn Off"
@@ -1245,10 +1320,20 @@ export function ReadingPlanSection({
       <Modal
         visible={scheduleExplorerVisible}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => setScheduleExplorerVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={[
+            styles.modalOverlay,
+            {
+              paddingTop: Math.max(insets.top, 12),
+              paddingBottom: Math.max(insets.bottom, 12),
+            },
+          ]}
+        >
           <View
             style={[
               styles.explorerModalContent,
@@ -1256,17 +1341,21 @@ export function ReadingPlanSection({
                 backgroundColor: colors.background,
                 borderColor: colors.border,
                 borderRadius: borderRadius.lg,
+                height: modalMaxHeight,
               },
             ]}
           >
             <View style={styles.modalHeader}>
-              <View>
-                <Text variant="h2">{plan?.title || 'Reading Plan'}</Text>
+              <View style={{ flex: 1, marginRight: 8 }}>
+                <Text variant="h2" numberOfLines={2}>{plan?.title || 'Reading Plan'}</Text>
                 <Text variant="caption" color="textSecondary">
                   Full Schedule • {allDays.length} Days
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => setScheduleExplorerVisible(false)}>
+              <TouchableOpacity
+                onPress={() => setScheduleExplorerVisible(false)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
                 <Ionicons name="close" size={24} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
@@ -1336,7 +1425,7 @@ export function ReadingPlanSection({
                     },
                   ]}
                 >
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, marginRight: 8 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                       <Text
                         variant="caption"
@@ -1402,7 +1491,7 @@ export function ReadingPlanSection({
               )}
             />
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -1528,9 +1617,11 @@ const styles = StyleSheet.create({
     paddingTop: 10,
   },
   reminderInfo: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    marginRight: 8,
   },
   timeSelectorWrap: {
     gap: 8,
@@ -1591,32 +1682,27 @@ const styles = StyleSheet.create({
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: 'rgba(0,0,0,0.72)',
     justifyContent: 'center',
-    padding: 16,
+    paddingHorizontal: 14,
   },
-  modalContent: {
+  modalCard: {
     borderWidth: 1,
-    padding: 20,
     borderRadius: 16,
-    maxHeight: '90%',
-  },
-  editTimeModalContent: {
-    borderWidth: 1,
-    padding: 20,
-    borderRadius: 16,
+    overflow: 'hidden',
+    width: '100%',
   },
   explorerModalContent: {
     borderWidth: 1,
     padding: 16,
     borderRadius: 16,
-    height: '85%',
+    overflow: 'hidden',
+    width: '100%',
   },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
   },
   customForm: {
     borderWidth: 1,

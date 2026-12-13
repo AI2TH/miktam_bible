@@ -95,40 +95,52 @@ export default function PlansScreen() {
     },
     reminderRepeatHours?: number | null
   ) => {
-    const newPlan = await startReadingPlan(type, reminderTime, reminderEnabled, customConfig, reminderRepeatHours ?? null);
-    setReadingPlan(newPlan);
-    loadPlanData();
-    Alert.alert(
-      'Reading Plan Started',
-      newPlan.reminderEnabled
-        ? `Your ${newPlan.title} has begun! Daily reading has been set on your calendar.`
-        : `Your ${newPlan.title} has begun! Daily reading has been set on your calendar. Reminders are off until you set a time in the planner.`
-    );
+    try {
+      const newPlan = await startReadingPlan(type, reminderTime, reminderEnabled, customConfig, reminderRepeatHours ?? null);
+      setReadingPlan(newPlan);
+      loadPlanData();
+      Alert.alert(
+        'Reading Plan Started',
+        newPlan.reminderEnabled
+          ? `Your ${newPlan.title} has begun! Daily reading has been set on your calendar.`
+          : `Your ${newPlan.title} has begun! Daily reading has been set on your calendar. Reminders are off until you set a time in the planner.`
+      );
+    } catch (e: any) {
+      Alert.alert('Could Not Start Plan', e?.message || 'Please try again.');
+    }
   };
 
   const handleCompletePlanDay = async (dayNumber: number) => {
     if (!readingPlan) return;
-    const isToday = todayReading?.dayNumber === dayNumber;
-    await completeDayReading(readingPlan.id, dayNumber);
-    loadPlanData();
-    if (isToday) {
-      Alert.alert('Congratulations! 🎉', "Today's Bible reading marked as complete! Keep it up.");
-    } else {
-      Alert.alert('Marked as done', `Day ${dayNumber} is marked as complete.`);
+    try {
+      const isToday = todayReading?.dayNumber === dayNumber;
+      await completeDayReading(readingPlan.id, dayNumber);
+      loadPlanData();
+      if (isToday) {
+        Alert.alert('Congratulations! 🎉', "Today's Bible reading marked as complete! Keep it up.");
+      } else {
+        Alert.alert('Marked as done', `Day ${dayNumber} is marked as complete.`);
+      }
+    } catch (e: any) {
+      Alert.alert('Error', e?.message || 'Could not update reading progress.');
     }
   };
 
   const handleToggleChapter = async (dayNumber: number, seq: number, isRead: boolean) => {
     if (!readingPlan) return;
-    const isToday = todayReading?.dayNumber === dayNumber;
-    const result = await setPlanChapterRead(readingPlan.id, dayNumber, seq, isRead);
-    loadPlanData();
-    if (isRead && result.dayComplete) {
-      if (isToday) {
-        Alert.alert('Congratulations! 🎉', "Every chapter of today's reading is done. Keep it up.");
-      } else {
-        Alert.alert('Day complete', `Every chapter of day ${dayNumber} is read.`);
+    try {
+      const isToday = todayReading?.dayNumber === dayNumber;
+      const result = await setPlanChapterRead(readingPlan.id, dayNumber, seq, isRead);
+      loadPlanData();
+      if (isRead && result.dayComplete) {
+        if (isToday) {
+          Alert.alert('Congratulations! 🎉', "Every chapter of today's reading is done. Keep it up.");
+        } else {
+          Alert.alert('Day complete', `Every chapter of day ${dayNumber} is read.`);
+        }
       }
+    } catch (e: any) {
+      Alert.alert('Error', e?.message || 'Could not update chapter status.');
     }
   };
 
@@ -143,11 +155,15 @@ export default function PlansScreen() {
           text: 'Stop Plan',
           style: 'destructive',
           onPress: async () => {
-            await cancelReadingPlan(readingPlan.id);
-            setReadingPlan(null);
-            setTodayReading(null);
-            setPendingDays([]);
-            setUpcomingDays([]);
+            try {
+              await cancelReadingPlan(readingPlan.id);
+              setReadingPlan(null);
+              setTodayReading(null);
+              setPendingDays([]);
+              setUpcomingDays([]);
+            } catch (e: any) {
+              Alert.alert('Error', e?.message || 'Could not cancel reading plan.');
+            }
           },
         },
       ]
@@ -160,8 +176,12 @@ export default function PlansScreen() {
     repeatHours?: number | null
   ) => {
     if (!readingPlan) return;
-    await updatePlanReminder(readingPlan.id, enabled, timeStr, repeatHours);
-    loadPlanData();
+    try {
+      await updatePlanReminder(readingPlan.id, enabled, timeStr, repeatHours);
+      loadPlanData();
+    } catch (e: any) {
+      Alert.alert('Reminder Error', e?.message || 'Could not update reminder settings.');
+    }
   };
 
   const handleNavigateToReading = (bookNum: number, chapNum: number) => {

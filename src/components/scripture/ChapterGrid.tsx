@@ -48,12 +48,13 @@ export function ChapterGrid({
 const styles = StyleSheet.create({
   container: {
     paddingVertical: 8,
+    paddingBottom: 32,
   },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 12,
-    justifyContent: 'flex-start',
+    gap: 10,
+    justifyContent: 'center',
   },
   chapterItem: {
     width: 60,

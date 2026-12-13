@@ -1,4 +1,4 @@
-import { getDatabase } from './database';
+import { getDatabase, runWriteTransaction } from './database';
 import { generateUUID } from '../utils/uuid';
 import { CHAPTERS_PER_BOOK } from '../stores/readerStore';
 import { getBookName, getBookAbbreviation } from '../utils/bookTranslations';
@@ -587,14 +587,14 @@ export async function startReadingPlan(
     customConfig?.scope
   );
 
-  // One transaction: an interrupted start must neither leave the user with no
-  // active plan nor with a plan that has no days.
-  await db.withTransactionAsync(async () => {
+  // One serialized transaction: an interrupted start must neither leave the user
+  // with no active plan nor with a plan that has no days.
+  await runWriteTransaction(async (txDb) => {
     // Deactivate any existing active plans
-    await db.runAsync('UPDATE reading_plans SET is_active = 0 WHERE is_active = 1');
+    await txDb.runAsync('UPDATE reading_plans SET is_active = 0 WHERE is_active = 1');
 
     // Insert new plan
-    await db.runAsync(
+    await txDb.runAsync(
       `INSERT INTO reading_plans (id, plan_type, title, duration_days, start_date, is_active, reminder_time, reminder_enabled, reminder_repeat_hours, current_day)
        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, 1)`,
       [planId, planType, finalTitle, finalDuration, todayStr, reminderTime, reminderOn ? 1 : 0, repeatHours]
@@ -602,7 +602,7 @@ export async function startReadingPlan(
 
     for (const item of schedule) {
       const dayId = generateUUID();
-      await db.runAsync(
+      await txDb.runAsync(
         `INSERT INTO reading_plan_days (id, plan_id, day_number, book_number, start_chapter, end_chapter, scheduled_date, reading_label, is_completed)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
         [
@@ -770,13 +770,13 @@ export async function ensurePlanChapters(planId: string): Promise<void> {
 
     const regenerated = regenerateDayChapters(plan, days);
 
-    await db.withTransactionAsync(async () => {
+    await runWriteTransaction(async (txDb) => {
       for (const day of days) {
         const chapters =
           regenerated.get(day.day_number) ??
           chaptersFromDayRange(day.book_number, day.start_chapter, day.end_chapter);
         for (let seq = 0; seq < chapters.length; seq++) {
-          await db.runAsync(BACKFILL_DAY_CHAPTER_SQL, [
+          await txDb.runAsync(BACKFILL_DAY_CHAPTER_SQL, [
             seq,
             chapters[seq].bookNumber,
             chapters[seq].chapter,

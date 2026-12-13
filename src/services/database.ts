@@ -23,6 +23,27 @@ let initPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
 let searchDb: SQLite.SQLiteDatabase | null = null;
 let isSearchInitialized = false;
+let searchInitPromise: Promise<SQLite.SQLiteDatabase> | null = null;
+let writeQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Serialize write transactions on the main connection so concurrent async
+ * writers (Bible downloads, catalog sync, reading plans) never interleave
+ * BEGIN/COMMIT/ROLLBACK on the shared SQLite handle.
+ */
+export function runWriteTransaction(
+  task: (database: SQLite.SQLiteDatabase) => Promise<void>
+): Promise<void> {
+  const run = writeQueue.then(async () => {
+    const database = await initDatabase();
+    await database.withTransactionAsync(async () => {
+      await task(database);
+    });
+  });
+  // Keep the queue advancing even if this transaction throws
+  writeQueue = run.catch(() => {});
+  return run;
+}
 
 /**
  * Initialize the database. Call once at app startup in root _layout.tsx.
@@ -198,7 +219,10 @@ async function openAndPrepareDatabase(): Promise<SQLite.SQLiteDatabase> {
         }
       }
       console.log('[DB] Seeding database...');
-      await copySourceDatabase(dbPath);
+      const copied = await copySourceDatabase(dbPath);
+      if (!copied) {
+        console.warn('[DB] Copy from seed sources did not complete; checking existing/empty database.');
+      }
     } else {
       console.log(`[DB] Valid database found on disk (${dbInfoSize} bytes).`);
     }
@@ -219,6 +243,7 @@ async function openAndPrepareDatabase(): Promise<SQLite.SQLiteDatabase> {
 
   // Performance PRAGMAs
   await database.execAsync(`
+    PRAGMA busy_timeout = 5000;
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = NORMAL;
     PRAGMA cache_size = 10000;
@@ -265,33 +290,43 @@ async function openAndPrepareDatabase(): Promise<SQLite.SQLiteDatabase> {
   await migrateModelFiles();
   await syncLocalModels(database);
 
-  // Cleanup any corrupted fallback downloads where non-KJV version received duplicate KJV verses
+  // One-time cleanup for legacy corrupted fallback downloads & download-flag drift
   try {
-    const corrupted = await database.getAllAsync<{ id: string }>(
-      `SELECT DISTINCT bv.id FROM bible_versions bv
-       JOIN verses v ON LOWER(bv.id) = LOWER(v.version_id)
-       WHERE LOWER(bv.id) NOT IN ('kjv', 'akjv', 'ukjv', 'rnkjv', 'kjva', 'kjvpce')
-         AND v.book_number = 1 AND v.chapter = 1 AND v.verse_number = 1
-         AND v.text LIKE 'In the beginning God created the heaven and the earth%'
-         AND bv.is_downloaded = 1`
-    );
-    for (const row of corrupted) {
-      console.log(`[DB] Cleaning up corrupted fallback version: ${row.id}`);
-      await database.runAsync('DELETE FROM verses WHERE LOWER(version_id) = ?', [row.id.toLowerCase()]);
-      await database.runAsync('DELETE FROM books WHERE LOWER(version_id) = ?', [row.id.toLowerCase()]);
-      await database.runAsync('UPDATE bible_versions SET is_downloaded = 0, download_date = NULL WHERE LOWER(id) = ?', [row.id.toLowerCase()]);
-    }
-    // Also ensure aldhelm has no non-Psalms verses if previously seeded
-    await database.runAsync("DELETE FROM verses WHERE LOWER(version_id) = 'aldhelm' AND book_number != 19;");
+    const CLEANUP_FLAG = 'db_cleanup_v2_done';
+    if ((await AsyncStorage.getItem(CLEANUP_FLAG)) !== '1') {
+      const corrupted = await database.getAllAsync<{ id: string }>(
+        `SELECT DISTINCT bv.id FROM bible_versions bv
+         JOIN verses v ON LOWER(bv.id) = LOWER(v.version_id)
+         WHERE LOWER(bv.id) NOT IN ('kjv', 'akjv', 'ukjv', 'rnkjv', 'kjva', 'kjvpce')
+           AND v.book_number = 1 AND v.chapter = 1 AND v.verse_number = 1
+           AND v.text LIKE 'In the beginning God created the heaven and the earth%'
+           AND bv.is_downloaded = 1`
+      );
+      for (const row of corrupted) {
+        console.log(`[DB] Cleaning up corrupted fallback version: ${row.id}`);
+        await database.runAsync('DELETE FROM verses WHERE LOWER(version_id) = ?', [row.id.toLowerCase()]);
+        await database.runAsync('DELETE FROM books WHERE LOWER(version_id) = ?', [row.id.toLowerCase()]);
+        await database.runAsync('UPDATE bible_versions SET is_downloaded = 0, download_date = NULL WHERE LOWER(id) = ?', [row.id.toLowerCase()]);
+      }
+      // Also ensure aldhelm has no non-Psalms verses if previously seeded
+      await database.runAsync("DELETE FROM verses WHERE LOWER(version_id) = 'aldhelm' AND book_number != 19;");
 
-    // Automatically correct any non-KJV versions incorrectly marked as downloaded if they have no verses
-    await database.runAsync(`
-      UPDATE bible_versions
-      SET is_downloaded = 0, download_date = NULL
-      WHERE LOWER(id) NOT IN ('kjv')
-        AND is_downloaded = 1
-        AND id NOT IN (SELECT DISTINCT version_id FROM verses);
-    `);
+      // Reconcile any download-flag drift against actual verses
+      await database.runAsync(`
+        UPDATE bible_versions
+        SET is_downloaded = 0, download_date = NULL
+        WHERE LOWER(id) NOT IN ('kjv')
+          AND is_downloaded = 1
+          AND LOWER(id) NOT IN (SELECT DISTINCT LOWER(version_id) FROM verses);
+      `);
+      await database.runAsync(`
+        UPDATE bible_versions
+        SET is_downloaded = 1, download_date = COALESCE(download_date, datetime('now'))
+        WHERE is_downloaded = 0
+          AND LOWER(id) IN (SELECT DISTINCT LOWER(version_id) FROM verses);
+      `);
+      await AsyncStorage.setItem(CLEANUP_FLAG, '1');
+    }
   } catch (cleanErr) {
     console.warn('[DB] Cleanup notice:', cleanErr);
   }
@@ -344,20 +379,24 @@ async function attachUserDatabase(database: SQLite.SQLiteDatabase, userDbPath: s
  * Seed all 2,459 world languages and 3,844 Bible version combinations into SQLite.
  * Uses batch transaction for lightning-fast execution (<100ms).
  */
+const CATALOG_SYNC_VERSION = 'v3_romanized_ot_dedup';
+
 async function populateGlobalBibleCatalog(database: SQLite.SQLiteDatabase): Promise<void> {
   try {
     const versionCountRow = await database.getFirstAsync<{ count: number }>(
       'SELECT COUNT(*) as count FROM bible_versions'
     );
-    if (versionCountRow && versionCountRow.count >= 2600) {
+    const syncedVersion = await AsyncStorage.getItem('catalog_sync_version');
+    if (versionCountRow && versionCountRow.count >= 2600 && syncedVersion === CATALOG_SYNC_VERSION) {
       // Ensure KJV is always marked downloaded
       await database.runAsync("UPDATE bible_versions SET is_downloaded = 1 WHERE LOWER(id) = 'kjv'");
-      return; // Already populated with verified catalog
+      return; // Already synced to latest normalized catalog
     }
 
-    console.log(`[DB] Seeding global Bible catalog: ${GLOBAL_LANGUAGES.length} languages & ${GLOBAL_BIBLE_VERSIONS.length} verified versions...`);
+    console.log(`[DB] Syncing global Bible catalog (${CATALOG_SYNC_VERSION}): ${GLOBAL_LANGUAGES.length} languages & ${GLOBAL_BIBLE_VERSIONS.length} versions...`);
     await database.withTransactionAsync(async () => {
-      // 1. Seed languages
+      // 1. Rebuild languages directory cleanly
+      await database.runAsync('DELETE FROM bible_languages');
       for (const lang of GLOBAL_LANGUAGES) {
         await database.runAsync(
           'INSERT OR REPLACE INTO bible_languages (code, name, local_name, version_count) VALUES (?, ?, ?, ?)',
@@ -365,19 +404,48 @@ async function populateGlobalBibleCatalog(database: SQLite.SQLiteDatabase): Prom
         );
       }
 
-      // 2. Seed all translations
+      // 2. Upsert all translations without clobbering existing download state
       for (const v of GLOBAL_BIBLE_VERSIONS) {
         const isKjv = v.id.toLowerCase() === 'kjv';
         await database.runAsync(
-          'INSERT OR IGNORE INTO bible_versions (id, name, language, is_downloaded, total_size_mb) VALUES (?, ?, ?, ?, ?)',
-          [v.id, v.name, v.language, isKjv ? 1 : 0, isKjv ? 32.0 : 25.0]
+          `INSERT INTO bible_versions (id, name, language, is_downloaded, total_size_mb)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             name = excluded.name,
+             language = excluded.language`,
+          [v.id, v.name, v.language, isKjv ? 1 : 0, isKjv ? 32.0 : v.totalSizeMb || 5.0]
         );
       }
+
+      // Re-point any books referencing legacy uppercase ids before removing duplicate rows
+      await database.runAsync(`
+        UPDATE OR IGNORE books
+        SET version_id = LOWER(version_id)
+        WHERE version_id != LOWER(version_id)
+          AND LOWER(version_id) IN (SELECT id FROM bible_versions)
+      `);
+      await database.runAsync(`
+        UPDATE bible_versions
+        SET is_downloaded = 1,
+            download_date = COALESCE(
+              download_date,
+              (SELECT MAX(dup.download_date) FROM bible_versions dup WHERE LOWER(dup.id) = bible_versions.id)
+            )
+        WHERE id = LOWER(id)
+          AND id IN (SELECT LOWER(id) FROM bible_versions WHERE id != LOWER(id) AND is_downloaded = 1)
+      `);
+      await database.runAsync(`
+        DELETE FROM bible_versions
+        WHERE id != LOWER(id)
+          AND LOWER(id) IN (SELECT id FROM bible_versions)
+          AND id NOT IN (SELECT DISTINCT version_id FROM books)
+      `);
 
       // Ensure KJV is marked downloaded
       await database.runAsync("UPDATE bible_versions SET is_downloaded = 1 WHERE LOWER(id) = 'kjv'");
     });
-    console.log('[DB] Successfully seeded all verified world languages and translations into SQLite!');
+    await AsyncStorage.setItem('catalog_sync_version', CATALOG_SYNC_VERSION);
+    console.log('[DB] Successfully synced normalized languages and translations into SQLite!');
   } catch (seedErr) {
     console.warn('[DB] Failed to seed global Bible catalog:', seedErr);
   }
@@ -469,20 +537,43 @@ export function getDatabase(): SQLite.SQLiteDatabase {
 }
 
 /**
- * Lazily open a second SQLite connection to the same bible.db file.
- * Because the database is in WAL mode, read-heavy operations on this
- * connection (search, spell-check dictionary) do not block the main
- * connection used by the reader, bookmarks, etc.
+ * Lazily open a second, read-only SQLite connection to the same bible.db file.
+ * Wait for initDatabase() first so WAL mode, schema, and indexes are ready.
+ * Because bible.db is in WAL mode, read-heavy search/spell-check queries on
+ * this connection run concurrently without blocking the main reader/user DB handle.
  */
-export function initSearchDatabase(): Promise<SQLite.SQLiteDatabase> {
-  return initDatabase();
+export async function initSearchDatabase(): Promise<SQLite.SQLiteDatabase> {
+  if (searchDb && isSearchInitialized) return searchDb;
+  if (!searchInitPromise) {
+    searchInitPromise = (async () => {
+      const mainDb = await initDatabase();
+      try {
+        const dedicated = await SQLite.openDatabaseAsync('bible.db', { useNewConnection: true });
+        await dedicated.execAsync(`
+          PRAGMA busy_timeout = 5000;
+          PRAGMA cache_size = 4000;
+          PRAGMA temp_store = MEMORY;
+          PRAGMA query_only = ON;
+        `);
+        searchDb = dedicated;
+        isSearchInitialized = true;
+        return dedicated;
+      } catch (e) {
+        console.warn('[DB] Could not open dedicated read-only search connection, reusing main handle:', e);
+        searchInitPromise = null;
+        return mainDb;
+      }
+    })();
+  }
+  return searchInitPromise;
 }
 
 /**
- * Get the unified database connection for search operations.
- * Throws if initDatabase() hasn't been called yet.
+ * Get the search database connection (falls back to main db if dedicated
+ * connection has not been opened yet).
  */
 export function getSearchDatabase(): SQLite.SQLiteDatabase {
+  if (searchDb && isSearchInitialized) return searchDb;
   return getDatabase();
 }
 
@@ -494,11 +585,15 @@ export function isDatabaseInitialized(): boolean {
 }
 
 /**
- * Close the database connection. Call on app termination.
+ * Close the database connections. Call on app termination.
  */
 export async function closeDatabase(): Promise<void> {
+  if (searchInitPromise) {
+    await searchInitPromise.catch(() => {});
+    searchInitPromise = null;
+  }
   if (searchDb) {
-    await searchDb.closeAsync();
+    await searchDb.closeAsync().catch(() => {});
     searchDb = null;
     isSearchInitialized = false;
   }

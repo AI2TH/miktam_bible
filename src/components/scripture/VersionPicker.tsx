@@ -19,32 +19,42 @@ import {
 } from '../../database/globalBibleCatalog';
 import {
   downloadBibleVersion,
+  deleteBibleVersion,
   subscribeDownloadProgress,
   DownloadProgress,
-  isVersionDownloadable,
 } from '../../services/bibleDownloadService';
+import { getDownloadedVersions } from '../../services/bibleService';
+import { ROMANIZED_SPEC_MAP } from '../../database/catalogNormalization';
+import { Ionicons } from '@expo/vector-icons';
+import { Alert } from 'react-native';
 
 interface VersionPickerProps {
   versions?: BibleVersion[];
   selectedVersionId: string;
   onSelectVersion: (versionId: string) => void;
+  onVersionsUpdated?: () => void;
   onClose?: () => void;
 }
 
 const TOP_LANGUAGES = [
   { code: 'all', label: 'All' },
   { code: 'downloaded', label: '✓ Downloaded' },
+  { code: 'rom', label: 'Aa Romanized' },
   { code: 'eng', label: 'English' },
+  { code: 'jpn', label: 'Japanese' },
+  { code: 'kor', label: 'Korean' },
+  { code: 'tam', label: 'Tamil' },
+  { code: 'hin', label: 'Hindi' },
+  { code: 'tel', label: 'Telugu' },
+  { code: 'mal', label: 'Malayalam' },
+  { code: 'kan', label: 'Kannada' },
   { code: 'spa', label: 'Spanish' },
   { code: 'fra', label: 'French' },
   { code: 'deu', label: 'German' },
   { code: 'por', label: 'Portuguese' },
   { code: 'rus', label: 'Russian' },
-  { code: 'zho', label: 'Chinese' },
+  { code: 'cmn', label: 'Chinese' },
   { code: 'ara', label: 'Arabic' },
-  { code: 'hin', label: 'Hindi' },
-  { code: 'tam', label: 'Tamil' },
-  { code: 'tel', label: 'Telugu' },
   { code: 'tgl', label: 'Tagalog' },
   { code: 'vie', label: 'Vietnamese' },
   { code: 'ukr', label: 'Ukrainian' },
@@ -53,6 +63,7 @@ const TOP_LANGUAGES = [
 const LANGUAGE_CODE_MAP: Record<string, string[]> = {
   en: ['eng'],
   eng: ['eng'],
+  rom: ['rom', 'urd_rom'],
   es: ['spa'],
   spa: ['spa'],
   fr: ['fra', 'fre'],
@@ -63,9 +74,13 @@ const LANGUAGE_CODE_MAP: Record<string, string[]> = {
   por: ['por'],
   ru: ['rus'],
   rus: ['rus'],
-  zh: ['zho', 'cmn', 'nan', 'yue', 'cjy', 'chi'],
-  zho: ['zho', 'cmn', 'nan', 'yue', 'cjy', 'chi'],
-  cmn: ['zho', 'cmn', 'nan', 'yue', 'cjy', 'chi'],
+  ja: ['jpn', 'jap'],
+  jpn: ['jpn', 'jap'],
+  ko: ['kor'],
+  kor: ['kor'],
+  zh: ['cmn', 'zho', 'nan', 'yue', 'cjy', 'chi'],
+  zho: ['cmn', 'zho', 'nan', 'yue', 'cjy', 'chi'],
+  cmn: ['cmn', 'zho', 'nan', 'yue', 'cjy', 'chi'],
   ar: ['ara', 'arb', 'arq', 'acw', 'acm', 'apc', 'pga', 'shu_rom'],
   ara: ['ara', 'arb', 'arq', 'acw', 'acm', 'apc', 'pga', 'shu_rom'],
   hi: ['hin'],
@@ -74,6 +89,10 @@ const LANGUAGE_CODE_MAP: Record<string, string[]> = {
   tam: ['tam'],
   te: ['tel'],
   tel: ['tel'],
+  ml: ['mal'],
+  mal: ['mal'],
+  kn: ['kan'],
+  kan: ['kan'],
   tl: ['tgl', 'fil'],
   tgl: ['tgl', 'fil'],
   vi: ['vie'],
@@ -86,6 +105,7 @@ export function VersionPicker({
   versions = [],
   selectedVersionId,
   onSelectVersion,
+  onVersionsUpdated,
   onClose,
 }: VersionPickerProps) {
   const { colors, spacing, borderRadius } = useTheme();
@@ -100,17 +120,30 @@ export function VersionPicker({
     return s;
   });
 
-  // Keep downloadedSet in sync with props
+  const refreshDownloadedFromDb = useCallback(async () => {
+    try {
+      const dl = await getDownloadedVersions();
+      const s = new Set<string>(['kjv']);
+      for (const v of dl) {
+        s.add(v.id.toLowerCase());
+      }
+      setDownloadedSet(s);
+    } catch (e) {
+      console.warn('[VersionPicker] Failed to refresh downloaded versions:', e);
+    }
+  }, []);
+
+  // Keep downloadedSet in sync with props AND direct SQLite state
   useEffect(() => {
-    const nextSet = new Set(downloadedSet);
-    nextSet.add('kjv');
+    const nextSet = new Set<string>(['kjv']);
     for (const v of versions) {
       if (v.isDownloaded) {
         nextSet.add(v.id.toLowerCase());
       }
     }
-    setDownloadedSet(nextSet);
-  }, [versions]);
+    setDownloadedSet((prev) => (versions.length > 0 ? nextSet : prev));
+    refreshDownloadedFromDb();
+  }, [versions, refreshDownloadedFromDb]);
 
   // Subscribe to live download events
   useEffect(() => {
@@ -120,6 +153,8 @@ export function VersionPicker({
 
       if (progress.stage === 'completed') {
         setDownloadedSet((prev) => new Set(prev).add(vId));
+        refreshDownloadedFromDb();
+        onVersionsUpdated?.();
         // Auto remove from activeDownloads after 2 seconds
         setTimeout(() => {
           setActiveDownloads((prev) => {
@@ -140,20 +175,55 @@ export function VersionPicker({
     });
 
     return unsubscribe;
-  }, []);
+  }, [refreshDownloadedFromDb, onVersionsUpdated]);
 
   // Handle Download trigger
   const handleDownload = useCallback(async (versionId: string) => {
     try {
-      await downloadBibleVersion(versionId);
-    } catch (e) {
+      const res = await downloadBibleVersion(versionId);
+      if (res.success) {
+        await refreshDownloadedFromDb();
+        onVersionsUpdated?.();
+      } else if (res.error) {
+        Alert.alert('Download Failed', res.error);
+      }
+    } catch (e: any) {
       console.error('[VersionPicker] Download error:', e);
+      Alert.alert('Download Error', e?.message || 'Could not download translation.');
     }
-  }, []);
+  }, [refreshDownloadedFromDb, onVersionsUpdated]);
+
+  const handleDeleteDownloaded = useCallback(
+    (item: GlobalVersionCatalogItem) => {
+      Alert.alert(
+        'Remove Offline Bible',
+        `Remove ${item.name} from offline storage? You can download it again anytime.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Remove',
+            style: 'destructive',
+            onPress: async () => {
+              const ok = await deleteBibleVersion(item.id);
+              if (ok) {
+                await refreshDownloadedFromDb();
+                onVersionsUpdated?.();
+                if (selectedVersionId.toLowerCase() === item.id.toLowerCase()) {
+                  onSelectVersion('kjv');
+                }
+              }
+            },
+          },
+        ]
+      );
+    },
+    [refreshDownloadedFromDb, onVersionsUpdated, selectedVersionId, onSelectVersion]
+  );
 
   // Filtered versions based on search and language
   const filteredVersions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
     const langFilter = (selectedLanguageCode || 'all').trim().toLowerCase();
 
     const list = GLOBAL_BIBLE_VERSIONS.filter((v) => {
@@ -174,14 +244,11 @@ export function VersionPicker({
 
         if (!matches) return false;
       }
-      // Search query filter
-      if (!q) return true;
-      return (
-        v.name.toLowerCase().includes(q) ||
-        v.abbreviation.toLowerCase().includes(q) ||
-        v.languageName.toLowerCase().includes(q) ||
-        v.id.toLowerCase().includes(q)
-      );
+      // Multi-token search query filter (supports "tamil romanized", "japanese ot", "tanglish", etc.)
+      if (tokens.length === 0) return true;
+      const romSpec = ROMANIZED_SPEC_MAP.get(v.id.toLowerCase());
+      const haystack = `${v.name} ${v.abbreviation} ${v.languageName} ${v.id} ${romSpec?.searchKeywords || ''}`.toLowerCase();
+      return tokens.every((tok) => haystack.includes(tok));
     });
 
     if (langFilter === 'downloaded') {
@@ -264,10 +331,21 @@ export function VersionPicker({
               </View>
 
               {isDownloaded ? (
-                <View style={[styles.statusPill, { backgroundColor: '#10B98120' }]}>
-                  <Text variant="caption" style={{ color: '#10B981', fontWeight: 'bold' }}>
-                    {item.id.toLowerCase() === 'kjv' ? '✓ Bundled Offline' : '✓ Ready Offline'}
-                  </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <View style={[styles.statusPill, { backgroundColor: '#10B98120' }]}>
+                    <Text variant="caption" style={{ color: '#10B981', fontWeight: 'bold' }}>
+                      {item.id.toLowerCase() === 'kjv' ? '✓ Bundled Offline' : '✓ Ready Offline'}
+                    </Text>
+                  </View>
+                  {item.id.toLowerCase() !== 'kjv' && (
+                    <TouchableOpacity
+                      onPress={() => handleDeleteDownloaded(item)}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      accessibilityLabel={`Remove ${item.name}`}
+                    >
+                      <Ionicons name="trash-outline" size={16} color={colors.textTertiary} />
+                    </TouchableOpacity>
+                  )}
                 </View>
               ) : isDownloading ? (
                 <View style={styles.downloadingRow}>
@@ -350,6 +428,7 @@ export function VersionPicker({
       onSelectVersion,
       onClose,
       handleDownload,
+      handleDeleteDownloaded,
     ]
   );
 
@@ -611,7 +690,7 @@ const styles = StyleSheet.create({
   },
   listContainer: {
     flex: 1,
-    minHeight: 280,
+    minHeight: 160,
   },
   versionCard: {
     borderWidth: 1,

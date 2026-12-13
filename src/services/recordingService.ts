@@ -37,6 +37,42 @@ export async function addRecording(
   };
 }
 
+/** Update topic/title or linked scripture on an existing recording */
+export async function updateRecording(
+  id: string,
+  updates: {
+    title?: string;
+    linkedBook?: number | null;
+    linkedChapter?: number | null;
+    linkedVerse?: number | null;
+  }
+): Promise<void> {
+  const db = getDatabase();
+  const fields: string[] = [];
+  const params: (string | number | null)[] = [];
+
+  if (updates.title !== undefined) {
+    fields.push('title = ?');
+    params.push(updates.title.trim());
+  }
+  if (updates.linkedBook !== undefined) {
+    fields.push('linked_book = ?');
+    params.push(updates.linkedBook);
+  }
+  if (updates.linkedChapter !== undefined) {
+    fields.push('linked_chapter = ?');
+    params.push(updates.linkedChapter);
+  }
+  if (updates.linkedVerse !== undefined) {
+    fields.push('linked_verse = ?');
+    params.push(updates.linkedVerse);
+  }
+  if (fields.length === 0) return;
+
+  params.push(id);
+  await db.runAsync(`UPDATE recordings SET ${fields.join(', ')} WHERE id = ?`, params);
+}
+
 /** Update transcription transcript and status */
 export async function updateRecordingTranscript(
   id: string,

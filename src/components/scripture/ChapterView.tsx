@@ -22,6 +22,7 @@ interface ChapterViewProps {
   secondaryVerseMap?: Map<number, Verse>;
   secondaryVersionAbbr?: string;
   isDualMode?: boolean;
+  showRomanized?: boolean;
   /** True until the chapter query has finished. Shows a spinner, never "not available". */
   loading?: boolean;
   /** Set when the chapter query failed */
@@ -44,6 +45,7 @@ export function ChapterView({
   secondaryVerseMap,
   secondaryVersionAbbr,
   isDualMode = false,
+  showRomanized = false,
   loading = false,
   error = null,
   onRetry,
@@ -199,6 +201,7 @@ export function ChapterView({
             secondaryVerse={secVerse}
             secondaryVersionAbbr={secondaryVersionAbbr}
             isDualMode={isDualMode}
+            showRomanized={showRomanized}
           />
         );
       }}

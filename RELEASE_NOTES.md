@@ -24,6 +24,28 @@ To get Early Access to Miktam Bible on Google Play, testers only need to do **ON
 
 ---
 
+## [v1.2.4] — 2026-12-09
+### Responsive Small-Screen Modals, Full OT Japanese & Multilingual Catalog, English Romanized Bibles, Search/Download Sync & Voice Reflection Edit/Share
+- **📱 Small-Phone Scroll & Layout Fixes**:
+  - Fixed overflow and non-scrolling issues in the **Configure Reading Planner**, **Set Notification Time**, **Daily Verse Notification**, and **Schedule Church Meeting** modals with dedicated scrollable bodies, pinned footer buttons, and safe-area padding.
+- **🇯🇵 Full Old Testament + New Testament Catalog Fixes**:
+  - Unified split ISO language buckets (`jap` → `jpn`, `fre` → `fra`, `ger` → `deu`, `chi` → `cmn`, `dut` → `nld`, `bur` → `mya`) so full 66-book editions (`JapKougo`, `JapBungo`, `PolGdanska`, `PorBLivre`, `UkrOgienko`, `KorRV`, `KorHKJV`) appear under their real language names with OT+NT intact.
+  - Routed Colloquial Japanese 1955 (`ja1955`) downloads cleanly to `JapKougo` (66 books OT+NT) instead of the NT-only clone, and added Japanese localized book names.
+- **🔤 English Romanized Bible Editions & Reader Toggle**:
+  - Added 14 downloadable **English Romanized** editions (Tamil Tanglish, Hindi Hinglish, Telugu, Malayalam, Kannada, Bengali, Marathi, Gujarati, Punjabi, Korean, Russian, Arabic, Greek, Hebrew) plus `urdgvr` (Urdu Roman), all searchable in English letters and usable in Dual Language mode.
+  - Added inline `Aa Rom` phonetic Romanization toggle right inside the Bible Reader for non-Latin chapters.
+- **🔍 Search & Download History Sync**:
+  - Fixed a case-sensitivity bug in database startup that cleared `is_downloaded` on mixed-case translation IDs.
+  - Synced `VersionPicker` ("✓ Downloaded"), Book Picker, Dual Language, and **Search** across tab focus and live downloads.
+  - Added downloaded-translation filter chips (`All` or any specific downloaded Bible) to the **Search** tab, plus substring fallback for Japanese/Chinese CJK and Romanized queries.
+- **🎙️ Voice Reflections Improvements**:
+  - Added **Edit Topic & Linked Scripture** for existing voice memos.
+  - Added **Share** support for audio recording files (`expo-sharing`) and transcripts, plus reactive audio playback position reset (`useAudioPlayerStatus`).
+- **⏸️ Offline AI Model Disabled**:
+  - Temporarily disabled the local 135M AI chat model to prevent inaccurate answers.
+
+---
+
 ## [v1.2.3] — 2026-11-19
 ### Google Play Console Device Availability & Manifest Feature Declarations
 - **📱 Expanded Device Availability (Play Console Policy Compliance)**:

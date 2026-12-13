@@ -3,11 +3,11 @@ import {
   Modal,
   View,
   StyleSheet,
-  TouchableWithoutFeedback,
+  Pressable,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  Dimensions,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme';
@@ -37,7 +37,7 @@ export function BottomSheet({
 }: BottomSheetProps) {
   const { colors, borderRadius, spacing, shadows } = useTheme();
   const insets = useSafeAreaInsets();
-  const windowHeight = Dimensions.get('window').height;
+  const { height: windowHeight } = useWindowDimensions();
   const resolvedMaxHeight = typeof maxHeight === 'number'
     ? maxHeight
     : (typeof maxHeight === 'string' && maxHeight.endsWith('%')
@@ -56,86 +56,84 @@ export function BottomSheet({
       visible={visible}
       animationType="slide"
       transparent={true}
+      statusBarTranslucent={true}
       onRequestClose={onClose}
     >
-      <TouchableWithoutFeedback onPress={onClose}>
-        <View style={[styles.backdrop, { backgroundColor: 'rgba(0, 0, 0, 0.5)' }]}>
-          <TouchableWithoutFeedback onPress={() => {}}>
-            <KeyboardAvoidingView
-              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-              style={[
-                styles.sheetContainer,
-                {
-                  backgroundColor: colors.surfaceElevated,
-                  borderTopLeftRadius: borderRadius.lg,
-                  borderTopRightRadius: borderRadius.lg,
-                  maxHeight: resolvedMaxHeight,
-                  height: resolvedHeight !== undefined ? resolvedHeight : (scrollable ? undefined : resolvedMaxHeight),
-                  paddingBottom: Math.max(insets.bottom, 16) + spacing.md,
-                },
-                shadows.lg,
-              ]}
-            >
-              {/* Grab handle indicator */}
-              <View style={styles.dragHandleContainer}>
-                <View style={[styles.dragHandle, { backgroundColor: colors.border }]} />
-              </View>
+      <View style={[styles.backdrop, { backgroundColor: 'rgba(0, 0, 0, 0.5)', paddingTop: Math.max(insets.top, 12) }]}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Dismiss modal" />
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={[
+            styles.sheetContainer,
+            {
+              backgroundColor: colors.surfaceElevated,
+              borderTopLeftRadius: borderRadius.lg,
+              borderTopRightRadius: borderRadius.lg,
+              maxHeight: resolvedMaxHeight,
+              height: resolvedHeight !== undefined ? resolvedHeight : (scrollable ? undefined : resolvedMaxHeight),
+              paddingBottom: Math.max(insets.bottom, 16) + spacing.md,
+            },
+            shadows.lg,
+          ]}
+        >
+          {/* Grab handle indicator */}
+          <View style={styles.dragHandleContainer}>
+            <View style={[styles.dragHandle, { backgroundColor: colors.border }]} />
+          </View>
 
-              {/* Header */}
-              {(title !== undefined || onClose !== undefined || onBack !== undefined) && (
-                <View style={[styles.header, { paddingHorizontal: spacing.base, paddingVertical: spacing.md }]}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: spacing.xs, marginRight: spacing.sm }}>
-                    {onBack && (
-                      <IconButton
-                        onPress={onBack}
-                        size={32}
-                        backgroundColor={colors.surfaceMuted}
-                        icon={
-                          <Text variant="body" color="textSecondary" style={{ fontWeight: 'bold' }}>
-                            ←
-                          </Text>
-                        }
-                      />
-                    )}
-                    {title ? (
-                      <Text variant="h3" style={[styles.title, { flex: 1 }]} numberOfLines={1}>
-                        {title}
-                      </Text>
-                    ) : (
-                      <View style={{ flex: 1 }} />
-                    )}
-                  </View>
+          {/* Header */}
+          {(title !== undefined || onClose !== undefined || onBack !== undefined) && (
+            <View style={[styles.header, { paddingHorizontal: spacing.base, paddingVertical: spacing.md }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: spacing.xs, marginRight: spacing.sm }}>
+                {onBack && (
                   <IconButton
-                    onPress={onClose}
+                    onPress={onBack}
                     size={32}
                     backgroundColor={colors.surfaceMuted}
                     icon={
-                      <Text variant="caption" color="textSecondary" style={{ fontWeight: 'bold' }}>
-                        ✕
+                      <Text variant="body" color="textSecondary" style={{ fontWeight: 'bold' }}>
+                        ←
                       </Text>
                     }
                   />
-                </View>
-              )}
+                )}
+                {title ? (
+                  <Text variant="h3" style={[styles.title, { flex: 1 }]} numberOfLines={1}>
+                    {title}
+                  </Text>
+                ) : (
+                  <View style={{ flex: 1 }} />
+                )}
+              </View>
+              <IconButton
+                onPress={onClose}
+                size={32}
+                backgroundColor={colors.surfaceMuted}
+                icon={
+                  <Text variant="caption" color="textSecondary" style={{ fontWeight: 'bold' }}>
+                    ✕
+                  </Text>
+                }
+              />
+            </View>
+          )}
 
-              {/* Content area */}
-              {scrollable ? (
-                <ScrollView
-                  style={{ flexShrink: 1, paddingHorizontal: spacing.base }}
-                  contentContainerStyle={styles.scrollContent}
-                  keyboardShouldPersistTaps="handled"
-                >
-                  {children}
-                </ScrollView>
-              ) : (
-                <View style={{ flex: 1, paddingHorizontal: spacing.base }}>
-                  {children}
-                </View>
-              )}
-            </KeyboardAvoidingView>
-          </TouchableWithoutFeedback>
-        </View>
-      </TouchableWithoutFeedback>
+          {/* Content area */}
+          {scrollable ? (
+            <ScrollView
+              style={{ flexShrink: 1, paddingHorizontal: spacing.base }}
+              contentContainerStyle={styles.scrollContent}
+              keyboardShouldPersistTaps="handled"
+            >
+              {children}
+            </ScrollView>
+          ) : (
+            <View style={{ flex: 1, paddingHorizontal: spacing.base }}>
+              {children}
+            </View>
+          )}
+        </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }

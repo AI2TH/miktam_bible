@@ -115,10 +115,14 @@ export function useConcordance() {
         return [];
       }
       let data = await concordanceService.searchStrongs(query);
+      if (!req.isLatest(id)) return [];
 
-      const { corrected, hasChanges } = await correctQuery(query);
-      if (hasChanges && data.length === 0) {
-        data = await concordanceService.searchStrongs(corrected);
+      if (data.length === 0) {
+        const { corrected, hasChanges } = await correctQuery(query);
+        if (!req.isLatest(id)) return [];
+        if (hasChanges) {
+          data = await concordanceService.searchStrongs(corrected);
+        }
       }
 
       if (req.isLatest(id)) setSearchResults(data);

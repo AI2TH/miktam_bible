@@ -9,6 +9,7 @@ import { initSafeStorage } from '../src/utils/storage';
 import { initNotificationChannels, syncReadingPlanNotification } from '../src/services/notificationService';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { useTheme } from '../src/theme';
+import { ErrorBoundary } from '../src/components/shared/ErrorBoundary';
 
 LogBox.ignoreAllLogs();
 SplashScreen.preventAutoHideAsync();
@@ -91,7 +92,7 @@ export default function RootLayout() {
   }
 
   return (
-    <>
+    <ErrorBoundary>
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(tabs)" />
@@ -102,7 +103,7 @@ export default function RootLayout() {
         <Stack.Screen name="concordance/[strongsNumber]" options={{ presentation: 'card' }} />
         <Stack.Screen name="concordance/search" options={{ presentation: 'card' }} />
       </Stack>
-    </>
+    </ErrorBoundary>
   );
 }
 

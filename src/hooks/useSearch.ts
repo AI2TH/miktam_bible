@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { searchVersesPage } from '../services/searchService';
 import type { SearchResult } from '../types/bible';
 import { correctQuery, initDictionary } from '../utils/spellChecker';
+import { getLanguageCode } from '../utils/bookTranslations';
 
 const PAGE_SIZE = 20;
 
@@ -45,19 +46,20 @@ export function useSearch() {
       const offset = nextPage * PAGE_SIZE;
       let { results: data, hasMore: more } = await searchVersesPage(query, versionId, PAGE_SIZE, offset);
 
-      // Spell-check only on the first page; it is itself a DB call.
-      if (nextPage === 0) {
+      // Only spell-check English searches when page 0 produced no results and the request is still latest.
+      const isEnglishSearch =
+        versionId !== 'all' &&
+        !versionId.toLowerCase().endsWith('-rom') &&
+        getLanguageCode(versionId) === 'en';
+
+      if (nextPage === 0 && isEnglishSearch && data.length === 0 && token === searchTokenRef.current) {
         const { corrected, hasChanges } = await correctQuery(query);
+        if (token !== searchTokenRef.current) return false;
         if (hasChanges) {
-          if (data.length === 0) {
-            // If 0 results, auto-search the corrected query from page 0
-            ({ results: data, hasMore: more } = await searchVersesPage(corrected, versionId, PAGE_SIZE, 0));
-            if (token === searchTokenRef.current) {
-              // Later pages continue the query whose results are shown
-              lastQueryRef.current = corrected;
-            }
-          }
-          if (token === searchTokenRef.current) {
+          ({ results: data, hasMore: more } = await searchVersesPage(corrected, versionId, PAGE_SIZE, 0));
+          if (token !== searchTokenRef.current) return false;
+          if (data.length > 0) {
+            lastQueryRef.current = corrected;
             setCorrectedQuery(corrected);
           }
         }

@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { View, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useNavigation } from 'expo-router';
 import { useTheme } from '../../../src/theme';
 import { Header } from '../../../src/components/shared/Header';
 import { Text } from '../../../src/components/ui/Text';
@@ -10,26 +10,37 @@ import { VersionPicker } from '../../../src/components/scripture/VersionPicker';
 import { BottomSheet } from '../../../src/components/ui/BottomSheet';
 import { useReaderStore } from '../../../src/stores/readerStore';
 import { getAllVersions } from '../../../src/services/bibleService';
+import { subscribeDownloadProgress } from '../../../src/services/bibleDownloadService';
 import { GLOBAL_LANGUAGES } from '../../../src/database/globalBibleCatalog';
 import type { BibleVersion } from '../../../src/types/bible';
 
 export default function BookPickerScreen() {
   const { colors, spacing, borderRadius } = useTheme();
+  const navigation = useNavigation();
   const { currentVersionId, setVersion } = useReaderStore();
   const [versions, setVersions] = useState<BibleVersion[]>([]);
   const [versionSheetVisible, setVersionSheetVisible] = useState(false);
 
-  useEffect(() => {
-    async function loadVersions() {
-      try {
-        const all = await getAllVersions();
-        setVersions(all);
-      } catch (e) {
-        console.error('[BookPickerScreen] Error loading versions:', e);
-      }
+  const loadVersions = useCallback(async () => {
+    try {
+      const all = await getAllVersions();
+      setVersions(all);
+    } catch (e) {
+      console.error('[BookPickerScreen] Error loading versions:', e);
     }
+  }, []);
+
+  useEffect(() => {
     loadVersions();
-  }, [currentVersionId]);
+    const unsubFocus = navigation.addListener('focus', loadVersions);
+    const unsubDL = subscribeDownloadProgress((prog) => {
+      if (prog.stage === 'completed') loadVersions();
+    });
+    return () => {
+      unsubFocus();
+      unsubDL();
+    };
+  }, [currentVersionId, navigation, loadVersions]);
 
   const handleSelectBook = (bookNumber: number) => {
     router.push({
@@ -61,7 +72,10 @@ export default function BookPickerScreen() {
               },
             ]}
             activeOpacity={0.7}
-            onPress={() => setVersionSheetVisible(true)}
+            onPress={() => {
+              loadVersions();
+              setVersionSheetVisible(true);
+            }}
           >
             <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
               <Text style={{ fontSize: 16, marginRight: 8 }}>📖</Text>
@@ -145,6 +159,7 @@ export default function BookPickerScreen() {
             setVersion(v);
             setVersionSheetVisible(false);
           }}
+          onVersionsUpdated={loadVersions}
           onClose={() => setVersionSheetVisible(false)}
         />
       </BottomSheet>

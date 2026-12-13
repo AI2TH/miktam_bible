@@ -1,86 +1,115 @@
 import { initSearchDatabase } from '../services/database';
 
-let dictionary: string[] | null = null;
 let dictionarySet: Set<string> | null = null;
+let dictionaryByLength: Map<number, string[]> | null = null;
+let initPromise: Promise<void> | null = null;
 
-// Standard Levenshtein distance with 2-row memory optimization
-function levenshtein(a: string, b: string): number {
-  if (a.length === 0) return b.length;
-  if (b.length === 0) return a.length;
+// Reusable scratch rows so Levenshtein checks never allocate per dictionary word
+let prevRow = new Int32Array(64);
+let currRow = new Int32Array(64);
 
-  let prevRow = new Array(b.length + 1);
-  let currRow = new Array(b.length + 1);
+function levenshteinBounded(a: string, b: string): number {
+  const aLen = a.length;
+  const bLen = b.length;
+  if (aLen === 0) return bLen;
+  if (bLen === 0) return aLen;
 
-  for (let j = 0; j <= b.length; j++) {
+  if (bLen + 1 > prevRow.length) {
+    prevRow = new Int32Array(bLen + 16);
+    currRow = new Int32Array(bLen + 16);
+  }
+
+  for (let j = 0; j <= bLen; j++) {
     prevRow[j] = j;
   }
 
-  for (let i = 1; i <= a.length; i++) {
+  for (let i = 1; i <= aLen; i++) {
     currRow[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      if (a.charAt(i - 1) === b.charAt(j - 1)) {
+    const ca = a.charCodeAt(i - 1);
+    for (let j = 1; j <= bLen; j++) {
+      if (ca === b.charCodeAt(j - 1)) {
         currRow[j] = prevRow[j - 1];
       } else {
-        currRow[j] = Math.min(
-          prevRow[j - 1] + 1, // substitution
-          Math.min(
-            currRow[j - 1] + 1, // insertion
-            prevRow[j] + 1     // deletion
-          )
-        );
+        const sub = prevRow[j - 1];
+        const ins = currRow[j - 1];
+        const del = prevRow[j];
+        currRow[j] = 1 + (sub < ins ? (sub < del ? sub : del) : (ins < del ? ins : del));
       }
     }
-    for (let j = 0; j <= b.length; j++) {
+    for (let j = 0; j <= bLen; j++) {
       prevRow[j] = currRow[j];
     }
   }
 
-  return prevRow[b.length];
+  return prevRow[bLen];
 }
 
-export async function initDictionary() {
-  if (dictionary !== null) return;
-  const db = await initSearchDatabase();
-  try {
-    // Only load English words for now
-    const rows = await db.getAllAsync<{ word: string }>('SELECT word FROM concordance_index WHERE lang = "en"');
-    dictionary = rows.map(r => r.word.toLowerCase());
-    dictionarySet = new Set(dictionary);
-  } catch (e) {
-    console.warn("[SpellChecker] Could not load dictionary", e);
-    dictionary = [];
-    dictionarySet = new Set();
+export async function initDictionary(): Promise<void> {
+  if (dictionarySet !== null && dictionaryByLength !== null) return;
+  if (!initPromise) {
+    initPromise = (async () => {
+      try {
+        const db = await initSearchDatabase();
+        const rows = await db.getAllAsync<{ word: string }>(
+          "SELECT DISTINCT LOWER(word) AS word FROM concordance_index WHERE lang = 'en' AND LENGTH(word) >= 2"
+        );
+        const set = new Set<string>();
+        const byLen = new Map<number, string[]>();
+        for (const r of rows) {
+          const w = r.word;
+          if (!w || set.has(w)) continue;
+          set.add(w);
+          const list = byLen.get(w.length);
+          if (list) {
+            list.push(w);
+          } else {
+            byLen.set(w.length, [w]);
+          }
+        }
+        dictionarySet = set;
+        dictionaryByLength = byLen;
+      } catch (e) {
+        console.warn('[SpellChecker] Could not load dictionary:', e);
+        dictionarySet = new Set();
+        dictionaryByLength = new Map();
+      } finally {
+        initPromise = null;
+      }
+    })();
   }
+  return initPromise;
 }
 
 export async function correctWord(word: string): Promise<string> {
-  if (!dictionary || !dictionarySet) await initDictionary();
+  if (!dictionarySet || !dictionaryByLength) await initDictionary();
   const lowerWord = word.toLowerCase();
-  
-  // O(1) exact match check
-  if (dictionarySet!.has(lowerWord)) {
+
+  // Skip tiny/huge words or exact matches in O(1)
+  if (lowerWord.length < 3 || lowerWord.length > 24 || dictionarySet!.has(lowerWord)) {
     return word;
   }
 
-  // Find closest match
-  let minDistance = Infinity;
+  const maxDistance = lowerWord.length <= 4 ? 1 : 2;
+  let minDistance = maxDistance + 1;
   let closestWord = word;
 
-  for (const dictWord of dictionary!) {
-    // Optimization: skip words with huge length differences
-    if (Math.abs(dictWord.length - lowerWord.length) > 2) continue;
-    
-    const dist = levenshtein(lowerWord, dictWord);
-    if (dist < minDistance) {
-      minDistance = dist;
-      closestWord = dictWord;
+  const minLen = Math.max(2, lowerWord.length - maxDistance);
+  const maxLen = lowerWord.length + maxDistance;
+
+  outer: for (let len = minLen; len <= maxLen; len++) {
+    const bucket = dictionaryByLength!.get(len);
+    if (!bucket) continue;
+    for (let i = 0; i < bucket.length; i++) {
+      const dictWord = bucket[i];
+      const dist = levenshteinBounded(lowerWord, dictWord);
+      if (dist < minDistance) {
+        minDistance = dist;
+        closestWord = dictWord;
+        if (dist === 1 && maxDistance === 1) break outer;
+      }
     }
   }
 
-  // Only auto-correct if distance is small enough (e.g., 1 or 2 edits)
-  // Require stricter distance (1) for short words
-  const maxDistance = lowerWord.length <= 4 ? 1 : 2;
-  
   if (minDistance <= maxDistance) {
     // Preserve original capitalization if it was fully capitalized or title case
     if (word === word.toUpperCase()) return closestWord.toUpperCase();

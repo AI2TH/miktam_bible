@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { View, StyleSheet, ScrollView, TouchableOpacity, Image, Modal } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, StyleSheet, ScrollView, TouchableOpacity, Image, Modal, useWindowDimensions } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useNavigation } from 'expo-router';
 import { useTheme } from '../../src/theme';
 import { Text } from '../../src/components/ui/Text';
@@ -22,6 +22,8 @@ import { CustomTimeSelector, formatTo12Hour } from '../../src/components/calenda
 
 export default function HomeScreen() {
   const { colors, spacing, borderRadius, isDark } = useTheme();
+  const { height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { currentBookNumber, currentChapter, currentVersionId, navigateTo } = useReaderStore();
   const { setThemeMode, dailyVerseTime, setDailyVerseTime } = useSettingsStore();
@@ -177,14 +179,20 @@ export default function HomeScreen() {
         <Modal
           visible={verseTimeModalVisible}
           transparent
+          statusBarTranslucent
           animationType="fade"
           onRequestClose={() => setVerseTimeModalVisible(false)}
         >
-          <View style={styles.modalOverlay}>
+          <View style={[styles.modalOverlay, { paddingTop: Math.max(insets.top, 16), paddingBottom: Math.max(insets.bottom, 16) }]}>
             <View
               style={[
                 styles.modalCard,
-                { backgroundColor: colors.background, borderColor: colors.border, borderRadius: borderRadius.lg },
+                {
+                  backgroundColor: colors.background,
+                  borderColor: colors.border,
+                  borderRadius: borderRadius.lg,
+                  maxHeight: Math.round(windowHeight * 0.86),
+                },
               ]}
             >
               <Text variant="h3" style={{ fontWeight: '700' }}>
@@ -193,7 +201,13 @@ export default function HomeScreen() {
               <Text variant="caption" color="textSecondary" style={{ marginVertical: 6 }}>
                 Once a day, the verse shown on Home that day, with its reference.
               </Text>
-              <CustomTimeSelector value={verseTimeDraft} onChange={setVerseTimeDraft} />
+              <ScrollView
+                style={{ flexShrink: 1 }}
+                contentContainerStyle={{ paddingVertical: 4 }}
+                showsVerticalScrollIndicator={true}
+              >
+                <CustomTimeSelector value={verseTimeDraft} onChange={setVerseTimeDraft} />
+              </ScrollView>
               <View style={styles.modalActions}>
                 <Button
                   label={dailyVerseTime ? 'Turn Off' : 'Cancel'}
@@ -214,30 +228,6 @@ export default function HomeScreen() {
             </View>
           </View>
         </Modal>
-
-        {/* AI Study Assistant Card */}
-        <Card style={[styles.aiCard, { marginBottom: spacing.lg }]} bordered>
-          <View style={styles.cardHeader}>
-            <Ionicons name="sparkles" color={colors.primary} size={22} />
-            <Text variant="h3" style={[styles.cardTitle, { marginLeft: spacing.xs, flex: 1 }]}>
-              AI Study Assistant
-            </Text>
-            <View style={[styles.offlineBadge, { backgroundColor: colors.primaryMuted }]}>
-              <Text variant="caption" color="primary" style={{ fontWeight: 'bold', fontSize: 10 }}>
-                100% OFFLINE
-              </Text>
-            </View>
-          </View>
-          <Text variant="bodySmall" color="textSecondary" style={{ marginVertical: spacing.md, lineHeight: 18 }}>
-            Ask theological questions, explore deep historical contexts, and unpack biblical definitions—fully computed right here on your device.
-          </Text>
-          <Button
-            label="Chat with Assistant"
-            onPress={() => router.push('/chat')}
-            variant="primary"
-            icon={<Ionicons name="chatbubble-ellipses-outline" size={18} color="white" />}
-          />
-        </Card>
 
         {/* Quick Action Grid */}
         <Text variant="h3" style={[styles.gridTitle, { marginBottom: spacing.sm }]}>
@@ -318,7 +308,7 @@ export default function HomeScreen() {
             Miktam Bible
           </Text>
           <Text variant="caption" color="textTertiary" style={{ marginTop: 2 }}>
-            Your offline study companion • v1.2.0
+            Your offline study companion • v1.2.4
           </Text>
         </View>
       </ScrollView>

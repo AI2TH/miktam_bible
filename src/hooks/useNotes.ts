@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import * as noteService from '../services/noteService';
 import type { Note } from '../types/user';
 
-export function useNotes() {
+export function useNotes(options: { autoFetch?: boolean } = {}) {
+  const { autoFetch = true } = options;
   const [notes, setNotes] = useState<(Note & { bookName: string })[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -85,8 +86,10 @@ export function useNotes() {
   }, [fetchNotes]);
 
   useEffect(() => {
-    fetchNotes();
-  }, [fetchNotes]);
+    if (autoFetch) {
+      fetchNotes();
+    }
+  }, [autoFetch, fetchNotes]);
 
   return {
     notes,

@@ -63,8 +63,9 @@ const SYNONYMS: Record<string, string[]> = {
   'god': ['god', 'lord', 'jehovah', 'father']
 };
 
-function toSearchResult(r: any, normVersion: string): SearchResult {
+function toSearchResult(r: any, fallbackVersion: string): SearchResult {
   const cleanText = cleanVerseText(r.text);
+  const resVer = (r.version_id || fallbackVersion || 'kjv').toLowerCase();
   return {
     verse: {
       id: r.id,
@@ -74,16 +75,144 @@ function toSearchResult(r: any, normVersion: string): SearchResult {
       verseNumber: r.verse_number,
       text: cleanText,
     },
-    bookName: getBookName(r.book_number, normVersion) || BOOK_NAMES[r.book_number] || `Book ${r.book_number}`,
+    bookName: getBookName(r.book_number, resVer) || BOOK_NAMES[r.book_number] || `Book ${r.book_number}`,
     score: Math.abs(r.rank || 0),
     snippet: cleanText.substring(0, 150),
     source: 'fts' as const,
   };
 }
 
+function escapeLike(term: string): string {
+  return term.replace(/[\\%_]/g, '\\$&');
+}
+
+async function searchAllDownloadedFts(
+  words: string[],
+  limit: number,
+  offset: number
+): Promise<{ results: SearchResult[]; hasMore: boolean }> {
+  const db = await initSearchDatabase();
+  const quoted = words.map((w) => `"${w}"`);
+  const ftsQuery = words.length > 1 ? quoted.join(' AND ') : quoted[0];
+  let rows = await db.getAllAsync<any>(
+    `SELECT v.id, v.version_id, v.book_number, v.chapter, v.verse_number, v.text, f.rank
+     FROM verses_fts f
+     JOIN verses v ON v.id = f.rowid
+     WHERE f.verses_fts MATCH ?
+       AND v.book_number <= 66
+       AND (LOWER(v.version_id) = 'kjv' OR LOWER(v.version_id) IN (SELECT LOWER(id) FROM bible_versions WHERE is_downloaded = 1))
+     ORDER BY f.rank, v.id
+     LIMIT ? OFFSET ?`,
+    [ftsQuery, limit + 1, offset]
+  );
+
+  if (rows.length === 0 && words.length > 1 && offset === 0) {
+    rows = await db.getAllAsync<any>(
+      `SELECT v.id, v.version_id, v.book_number, v.chapter, v.verse_number, v.text, f.rank
+       FROM verses_fts f
+       JOIN verses v ON v.id = f.rowid
+       WHERE f.verses_fts MATCH ?
+         AND v.book_number <= 66
+         AND (LOWER(v.version_id) = 'kjv' OR LOWER(v.version_id) IN (SELECT LOWER(id) FROM bible_versions WHERE is_downloaded = 1))
+       ORDER BY f.rank, v.id
+       LIMIT ? OFFSET ?`,
+      [quoted.join(' OR '), limit + 1, offset]
+    );
+  }
+
+  const page = toPage(rows, limit);
+  return { results: page.rows.map((r) => toSearchResult(r, r.version_id)), hasMore: page.hasMore };
+}
+
+async function searchLikeFallback(
+  words: string[],
+  normVersion: string,
+  limit: number,
+  offset: number
+): Promise<{ results: SearchResult[]; hasMore: boolean }> {
+  const db = await initSearchDatabase();
+  const terms = words.slice(0, 4);
+  const likeClauses = terms.map(() => `LOWER(v.text) LIKE ? ESCAPE '\\'`).join(' AND ');
+  const likeParams = terms.map((w) => `%${escapeLike(w)}%`);
+
+  const versionClause =
+    normVersion === 'all'
+      ? `(LOWER(v.version_id) = 'kjv' OR LOWER(v.version_id) IN (SELECT LOWER(id) FROM bible_versions WHERE is_downloaded = 1))`
+      : `LOWER(v.version_id) = ?`;
+
+  const params: (string | number)[] = [
+    ...(normVersion === 'all' ? [] : [normVersion]),
+    ...likeParams,
+    limit + 1,
+    offset,
+  ];
+
+  const rows = await db.getAllAsync<any>(
+    `SELECT v.id, v.version_id, v.book_number, v.chapter, v.verse_number, v.text, 0 AS rank
+     FROM verses v
+     WHERE ${versionClause}
+       AND v.book_number <= 66
+       AND ${likeClauses}
+     ORDER BY v.book_number, v.chapter, v.verse_number, v.id
+     LIMIT ? OFFSET ?`,
+    params
+  );
+  const page = toPage(rows, limit);
+  return {
+    results: page.rows.map((r) => toSearchResult(r, normVersion === 'all' ? r.version_id : normVersion)),
+    hasMore: page.hasMore,
+  };
+}
+
+/**
+ * Fast FTS5 prefix search (e.g. `"forgiv"*`) so partial Latin/English/Romanized
+ * typing hits the FTS5 index in milliseconds instead of falling back to a full
+ * `LIKE '%...%'` table scan across tens of thousands of verse rows.
+ */
+async function searchFtsPrefix(
+  words: string[],
+  normVersion: string,
+  limit: number,
+  offset: number
+): Promise<{ results: SearchResult[]; hasMore: boolean }> {
+  const longWords = words.filter((w) => w.length >= 2);
+  if (longWords.length === 0) return { results: [], hasMore: false };
+
+  const db = await initSearchDatabase();
+  const prefixExpr = longWords.map((w) => `"${w}"*`).join(' AND ');
+  const versionClause =
+    normVersion === 'all'
+      ? `(LOWER(v.version_id) = 'kjv' OR LOWER(v.version_id) IN (SELECT LOWER(id) FROM bible_versions WHERE is_downloaded = 1))`
+      : `LOWER(v.version_id) = ?`;
+  const params: (string | number)[] = [
+    prefixExpr,
+    ...(normVersion === 'all' ? [] : [normVersion]),
+    limit + 1,
+    offset,
+  ];
+
+  const rows = await db.getAllAsync<any>(
+    `SELECT v.id, v.version_id, v.book_number, v.chapter, v.verse_number, v.text, f.rank
+     FROM verses_fts f
+     JOIN verses v ON v.id = f.rowid
+     WHERE f.verses_fts MATCH ?
+       AND v.book_number <= 66
+       AND ${versionClause}
+     ORDER BY f.rank, v.id
+     LIMIT ? OFFSET ?`,
+    params
+  );
+  const page = toPage(rows, limit);
+  return {
+    results: page.rows.map((r) => toSearchResult(r, normVersion === 'all' ? r.version_id : normVersion)),
+    hasMore: page.hasMore,
+  };
+}
+
 /**
  * One page of the Search screen: phrase, then all-words, then any-word matches,
- * as a single ranked query (see searchQuery.ts), so pages neither repeat nor skip.
+ * as a single ranked query (see searchQuery.ts), with FTS prefix matching and
+ * LIKE fallback for CJK/non-space scripts. Supports `versionId === 'all'`.
  */
 export async function searchVersesPage(
   query: string,
@@ -93,13 +222,57 @@ export async function searchVersesPage(
 ): Promise<{ results: SearchResult[]; hasMore: boolean }> {
   const normVersion = (versionId || 'kjv').toLowerCase().trim();
   const { words } = tokenizeQuery(query);
+  if (words.length === 0) return { results: [], hasMore: false };
+
+  const hasNonSpaceCjk = /[\u3040-\u30ff\u4e00-\u9fff\u0e00-\u0e7f]/.test(query);
+
+  if (hasNonSpaceCjk) {
+    return searchLikeFallback(words, normVersion, limit, offset);
+  }
+
+  if (normVersion === 'all') {
+    try {
+      const ftsPage = await searchAllDownloadedFts(words, limit, offset);
+      if (ftsPage.results.length > 0 || offset > 0) return ftsPage;
+    } catch (e) {
+      console.warn('[Search] All-versions FTS failed, trying prefix/LIKE fallback:', e);
+    }
+    try {
+      const prefixPage = await searchFtsPrefix(words, 'all', limit, offset);
+      if (prefixPage.results.length > 0) return prefixPage;
+    } catch (e) {
+      console.warn('[Search] Prefix search failed:', e);
+    }
+    return words.some((w) => w.length >= 3) ? searchLikeFallback(words, 'all', limit, offset) : { results: [], hasMore: false };
+  }
+
   const built = buildRankedSearch(words, normVersion, limit, offset);
   if (!built) return { results: [], hasMore: false };
 
   const db = await initSearchDatabase();
-  const rows = await db.getAllAsync<any>(built.sql, built.params);
-  const page = toPage(rows, limit);
-  return { results: page.rows.map((r) => toSearchResult(r, normVersion)), hasMore: page.hasMore };
+  try {
+    const rows = await db.getAllAsync<any>(built.sql, built.params);
+    if (rows.length > 0) {
+      const page = toPage(rows, limit);
+      return { results: page.rows.map((r) => toSearchResult(r, normVersion)), hasMore: page.hasMore };
+    }
+  } catch (e) {
+    console.warn('[Search] Ranked FTS search failed, falling back:', e);
+  }
+
+  try {
+    const prefixPage = await searchFtsPrefix(words, normVersion, limit, offset);
+    if (prefixPage.results.length > 0) return prefixPage;
+  } catch (e) {
+    console.warn('[Search] Version prefix search failed:', e);
+  }
+
+  // Fallback to substring LIKE search for non-Latin scripts or substrings >= 3 chars
+  const hasNonAscii = /[^\x00-\x7F]/.test(query);
+  if (hasNonAscii || words.some((w) => w.length >= 3)) {
+    return searchLikeFallback(words, normVersion, limit, offset);
+  }
+  return { results: [], hasMore: false };
 }
 
 export async function searchFTS(

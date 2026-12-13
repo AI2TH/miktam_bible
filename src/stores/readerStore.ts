@@ -27,6 +27,7 @@ interface ReaderState {
   // Dual language / Bilingual reading mode
   dualLanguageEnabled: boolean;
   secondaryVersionId: string | null;
+  showRomanized: boolean;
 
   // Streak state
   streak: number;
@@ -44,6 +45,7 @@ interface ReaderState {
   setDualLanguageEnabled: (enabled: boolean) => void;
   setSecondaryVersion: (versionId: string | null) => void;
   toggleDualLanguage: (versionId?: string) => void;
+  toggleRomanized: () => void;
   swapLanguages: () => void;
   setStreak: (streak: number) => void;
   refreshStreak: () => Promise<number>;
@@ -63,6 +65,7 @@ export const useReaderStore = create<ReaderState>((set, get) => ({
 
   dualLanguageEnabled: false,
   secondaryVersionId: 'kjv',
+  showRomanized: false,
 
   streak: 0,
   setStreak: (count: number) => set({ streak: count }),
@@ -130,6 +133,7 @@ export const useReaderStore = create<ReaderState>((set, get) => ({
   })),
   setDualLanguageEnabled: (enabled) => set({ dualLanguageEnabled: enabled }),
   setSecondaryVersion: (versionId) => set({ secondaryVersionId: versionId ? versionId.toLowerCase().trim() : null }),
+  toggleRomanized: () => set((s) => ({ showRomanized: !s.showRomanized })),
   toggleDualLanguage: (versionId) => set((s) => {
     const nextEnabled = !s.dualLanguageEnabled;
     const defaultSecondary = (s.currentVersionId === 'kjv' ? 'kan' : 'kjv');

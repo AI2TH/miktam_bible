@@ -1,56 +1,137 @@
-import React, { useState } from 'react';
-import { View, StyleSheet, FlatList, TextInput, TouchableOpacity, ActivityIndicator } from 'react-native';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { View, StyleSheet, FlatList, TextInput, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../src/theme';
 import { Header } from '../../src/components/shared/Header';
 import { VerseCard } from '../../src/components/scripture/VerseCard';
 import { EmptyState } from '../../src/components/shared/EmptyState';
+import { BottomSheet } from '../../src/components/ui/BottomSheet';
+import { VersionPicker } from '../../src/components/scripture/VersionPicker';
 import { Text } from '../../src/components/ui/Text';
 import { useSearch } from '../../src/hooks/useSearch';
 import { useReaderStore } from '../../src/stores/readerStore';
 import { getBookName } from '../../src/utils/bookTranslations';
 import { getVersionAbbreviation } from '../../src/utils/bibleUtils';
-import { router } from 'expo-router';
+import { getAllVersions, getDownloadedVersions } from '../../src/services/bibleService';
+import { subscribeDownloadProgress } from '../../src/services/bibleDownloadService';
+import type { BibleVersion } from '../../src/types/bible';
+import { router, useNavigation } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 export default function SearchScreen() {
   const { colors, spacing, borderRadius } = useTheme();
-  const { currentVersionId, navigateTo } = useReaderStore();
+  const navigation = useNavigation();
+  const { currentVersionId, setVersion, navigateTo } = useReaderStore();
   const [query, setQuery] = useState('');
-  const { results, loading, loadingMore, hasMore, search, loadMore, clear, correctedQuery } = useSearch();
+  const [searchVersionId, setSearchVersionId] = useState<string>(currentVersionId || 'kjv');
+  const [downloadedVersions, setDownloadedVersions] = useState<BibleVersion[]>([]);
+  const [allVersions, setAllVersions] = useState<BibleVersion[]>([]);
+  const [versionSheetVisible, setVersionSheetVisible] = useState(false);
 
-  // Premium Live Search on typing with a 300ms debounce
-  React.useEffect(() => {
-    const timer = setTimeout(() => {
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const skipNextAutoSearchRef = useRef(false);
+
+  const { results, loading, loadingMore, error, hasMore, search, loadMore, clear, correctedQuery } = useSearch();
+
+  const cancelPendingSearch = useCallback(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+  }, []);
+
+  const refreshVersions = useCallback(async () => {
+    try {
+      const [dl, all] = await Promise.all([getDownloadedVersions(), getAllVersions()]);
+      setDownloadedVersions(dl);
+      setAllVersions(all);
+    } catch (e) {
+      console.warn('[SearchScreen] Failed to load versions:', e);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshVersions();
+    const unsubFocus = navigation.addListener('focus', refreshVersions);
+    const unsubBlur = navigation.addListener('blur', cancelPendingSearch);
+    const unsubDownload = subscribeDownloadProgress((prog) => {
+      if (prog.stage === 'completed') {
+        refreshVersions();
+      }
+    });
+    return () => {
+      unsubFocus();
+      unsubBlur();
+      unsubDownload();
+      cancelPendingSearch();
+    };
+  }, [navigation, refreshVersions, cancelPendingSearch]);
+
+  // Sync default search translation when reader primary version changes, without overriding 'all'
+  useEffect(() => {
+    if (currentVersionId) {
+      setSearchVersionId((prev) => {
+        if (prev === 'all') return prev;
+        if (prev.toLowerCase() === currentVersionId.toLowerCase()) return prev;
+        // Skip spawning a background search if user isn't currently on SearchScreen
+        if (!navigation.isFocused()) {
+          skipNextAutoSearchRef.current = true;
+        }
+        return currentVersionId;
+      });
+    }
+  }, [currentVersionId, navigation]);
+
+  // Live Search on typing with a 300ms debounce
+  useEffect(() => {
+    cancelPendingSearch();
+    if (skipNextAutoSearchRef.current) {
+      skipNextAutoSearchRef.current = false;
+      return;
+    }
+    debounceTimerRef.current = setTimeout(() => {
+      debounceTimerRef.current = null;
+      if (!navigation.isFocused()) return;
       if (query.trim()) {
-        search(query.trim(), currentVersionId);
+        search(query.trim(), searchVersionId);
       } else {
         clear();
       }
     }, 300);
 
-    return () => clearTimeout(timer);
-  }, [query, currentVersionId, search, clear]);
+    return cancelPendingSearch;
+  }, [query, searchVersionId, search, clear, cancelPendingSearch, navigation]);
 
   const handleSearch = () => {
+    cancelPendingSearch();
     if (query.trim()) {
-      search(query.trim(), currentVersionId);
+      search(query.trim(), searchVersionId);
     }
   };
 
   const handleClear = () => {
+    cancelPendingSearch();
     setQuery('');
     clear();
   };
 
-  const handleSelectVerse = (bookNumber: number, chapter: number, verseNumber: number) => {
+  const handleSelectVerse = (bookNumber: number, chapter: number, resultVersionId: string) => {
+    cancelPendingSearch();
+    if (resultVersionId && resultVersionId.toLowerCase() !== (currentVersionId || '').toLowerCase()) {
+      skipNextAutoSearchRef.current = true;
+      setVersion(resultVersionId);
+    }
     navigateTo(bookNumber, chapter);
-    // Push the reader route
     router.push({
       pathname: '/(tabs)/read/[book]/[chapter]',
-      params: { book: bookNumber.toString(), chapter: chapter.toString() },
+      params: { book: bookNumber.toString(), chapter: chapter.toString(), from: 'search' },
     });
   };
+
+  const searchPlaceholder =
+    searchVersionId === 'all'
+      ? `Search across all ${downloadedVersions.length} downloaded Bibles...`
+      : `Search in ${getVersionAbbreviation(searchVersionId)}...`;
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
@@ -70,7 +151,7 @@ export default function SearchScreen() {
       />
 
       {/* Search Input Bar */}
-      <View style={[styles.searchBar, { paddingHorizontal: spacing.base, paddingVertical: spacing.sm }]}>
+      <View style={[styles.searchBar, { paddingHorizontal: spacing.base, paddingTop: spacing.xs, paddingBottom: spacing.xs }]}>
         <View style={[styles.inputContainer, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: borderRadius.md }]}>
           <TouchableOpacity onPress={handleSearch} activeOpacity={0.7}>
             <Ionicons name="search" size={20} color={colors.primary} style={styles.searchIcon} />
@@ -79,7 +160,7 @@ export default function SearchScreen() {
             value={query}
             onChangeText={setQuery}
             onSubmitEditing={handleSearch}
-            placeholder={`Search in ${getVersionAbbreviation(currentVersionId)}...`}
+            placeholder={searchPlaceholder}
             placeholderTextColor={colors.textTertiary}
             style={[styles.input, { color: colors.textPrimary }]}
             returnKeyType="search"
@@ -92,12 +173,102 @@ export default function SearchScreen() {
         </View>
       </View>
 
+      {/* Downloaded Translations Selector Strip */}
+      <View style={{ marginBottom: spacing.xs }}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ paddingHorizontal: spacing.base, gap: 6, paddingVertical: 4, alignItems: 'center' }}
+        >
+          <TouchableOpacity
+            onPress={() => setSearchVersionId('all')}
+            style={[
+              styles.versionChip,
+              {
+                backgroundColor: searchVersionId === 'all' ? colors.primary : colors.surface,
+                borderColor: searchVersionId === 'all' ? colors.primary : colors.border,
+                borderRadius: borderRadius.full,
+              },
+            ]}
+          >
+            <Text
+              variant="caption"
+              color={searchVersionId === 'all' ? 'inverse' : 'textSecondary'}
+              style={{ fontWeight: searchVersionId === 'all' ? '700' : '500', fontSize: 12 }}
+            >
+              All ({downloadedVersions.length})
+            </Text>
+          </TouchableOpacity>
+
+          {downloadedVersions.map((v) => {
+            const isSel = searchVersionId.toLowerCase() === v.id.toLowerCase();
+            return (
+              <TouchableOpacity
+                key={v.id}
+                onPress={() => setSearchVersionId(v.id)}
+                style={[
+                  styles.versionChip,
+                  {
+                    backgroundColor: isSel ? colors.primary : colors.surface,
+                    borderColor: isSel ? colors.primary : colors.border,
+                    borderRadius: borderRadius.full,
+                  },
+                ]}
+              >
+                <Text
+                  variant="caption"
+                  color={isSel ? 'inverse' : 'textSecondary'}
+                  style={{ fontWeight: isSel ? '700' : '500', fontSize: 12 }}
+                >
+                  {getVersionAbbreviation(v.id)}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+
+          <TouchableOpacity
+            onPress={() => {
+              refreshVersions();
+              setVersionSheetVisible(true);
+            }}
+            style={[
+              styles.versionChip,
+              {
+                backgroundColor: colors.primary + '18',
+                borderColor: colors.primary + '50',
+                borderRadius: borderRadius.full,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+              },
+            ]}
+          >
+            <Ionicons name="add-circle-outline" size={14} color={colors.primary} />
+            <Text variant="caption" color="primary" style={{ fontWeight: '700', fontSize: 12 }}>
+              Languages / History
+            </Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </View>
+
       {/* Results List */}
       {correctedQuery && (
         <View style={{ paddingHorizontal: spacing.base, paddingBottom: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Ionicons name="sparkles" size={16} color={colors.primary} />
           <Text variant="body" color="textSecondary">
-            Did you mean <Text variant="body" color="primary" style={{ fontWeight: 'bold', textDecorationLine: 'underline' }} onPress={() => { setQuery(correctedQuery); search(correctedQuery, currentVersionId); }}>{correctedQuery}</Text>?
+            Did you mean{' '}
+            <Text
+              variant="body"
+              color="primary"
+              style={{ fontWeight: 'bold', textDecorationLine: 'underline' }}
+              onPress={() => {
+                setQuery(correctedQuery);
+                search(correctedQuery, searchVersionId);
+              }}
+            >
+              {correctedQuery}
+            </Text>
+            ?
           </Text>
         </View>
       )}
@@ -106,17 +277,27 @@ export default function SearchScreen() {
         <View style={styles.center}>
           <ActivityIndicator color={colors.primary} size="large" />
         </View>
+      ) : error ? (
+        <EmptyState
+          title="Search Unavailable"
+          description={error}
+          icon={<Ionicons name="alert-circle-outline" size={48} color={colors.error} />}
+        />
       ) : results.length === 0 ? (
         <EmptyState
-          title={query ? "No Results" : "Search the Bible"}
-          description={query ? "Try searching for a different word or phrase." : "Enter keywords like 'grace', 'forgive', or 'faith'."}
+          title={query ? 'No Results' : 'Search the Bible'}
+          description={
+            query
+              ? 'Try another word, switch translation above, or download a Romanized Bible for English-letter search.'
+              : "Search in any downloaded translation (including Romanized editions like Tamil/Hindi Tanglish) or tap 'All'."
+          }
           icon={<Ionicons name="search" size={48} color={colors.textTertiary} />}
         />
       ) : (
         <FlatList
           data={results}
-          keyExtractor={(item) => `${item.verse.versionId}:${item.verse.bookNumber}:${item.verse.chapter}:${item.verse.verseNumber}`}
-          contentContainerStyle={{ padding: spacing.base, gap: spacing.md }}
+          keyExtractor={(item) => `${item.verse.versionId}:${item.verse.bookNumber}:${item.verse.chapter}:${item.verse.verseNumber}:${item.verse.id}`}
+          contentContainerStyle={{ padding: spacing.base, gap: spacing.md, paddingBottom: spacing['2xl'] }}
           onEndReached={hasMore ? loadMore : undefined}
           onEndReachedThreshold={0.5}
           ListFooterComponent={
@@ -138,16 +319,37 @@ export default function SearchScreen() {
           }
           renderItem={({ item }) => (
             <VerseCard
-              bookName={getBookName(item.verse.bookNumber, currentVersionId)}
+              bookName={item.bookName || getBookName(item.verse.bookNumber, item.verse.versionId)}
               chapter={item.verse.chapter}
               verseNumber={item.verse.verseNumber}
               text={item.verse.text}
               snippet={item.snippet}
-              onPress={() => handleSelectVerse(item.verse.bookNumber, item.verse.chapter, item.verse.verseNumber)}
+              versionLabel={getVersionAbbreviation(item.verse.versionId)}
+              onPress={() => handleSelectVerse(item.verse.bookNumber, item.verse.chapter, item.verse.versionId)}
             />
           )}
         />
       )}
+
+      {/* Browse / Download Translations & View Downloaded History */}
+      <BottomSheet
+        visible={versionSheetVisible}
+        onClose={() => setVersionSheetVisible(false)}
+        title="Search Translations & Downloads"
+        maxHeight="88%"
+        scrollable={false}
+      >
+        <VersionPicker
+          versions={allVersions}
+          selectedVersionId={searchVersionId === 'all' ? (currentVersionId || 'kjv') : searchVersionId}
+          onSelectVersion={(v) => {
+            setSearchVersionId(v);
+            setVersionSheetVisible(false);
+          }}
+          onVersionsUpdated={refreshVersions}
+          onClose={() => setVersionSheetVisible(false)}
+        />
+      </BottomSheet>
     </SafeAreaView>
   );
 }
@@ -176,6 +378,11 @@ const styles = StyleSheet.create({
   },
   clearIcon: {
     marginLeft: 8,
+  },
+  versionChip: {
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
   center: {
     flex: 1,

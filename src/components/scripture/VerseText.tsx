@@ -4,6 +4,7 @@ import { useTheme } from '../../theme';
 import { Text } from '../ui/Text';
 import type { Verse } from '../../types/bible';
 import { cleanVerseText, isComplexScript } from '../../utils/bibleUtils';
+import { hasNonLatinScript, romanizeText } from '../../utils/romanizer';
 
 interface VerseTextProps {
   verse: Verse;
@@ -15,6 +16,7 @@ interface VerseTextProps {
   secondaryVerse?: Verse | null;
   secondaryVersionAbbr?: string;
   isDualMode?: boolean;
+  showRomanized?: boolean;
 }
 
 export function VerseText({
@@ -27,9 +29,11 @@ export function VerseText({
   secondaryVerse,
   secondaryVersionAbbr,
   isDualMode = false,
+  showRomanized = false,
 }: VerseTextProps) {
   const { colors, spacing, borderRadius } = useTheme();
 
+  const cleanPrimary = cleanVerseText(verse.text);
   const isPrimaryComplex = isComplexScript(verse.text);
   const primaryLineHeight = isPrimaryComplex
     ? Math.round(fontSize * 1.85)
@@ -37,6 +41,8 @@ export function VerseText({
   const primaryFontFamily = isPrimaryComplex
     ? Platform.select({ android: 'sans-serif', default: undefined })
     : undefined;
+  const primaryRomanized =
+    showRomanized && hasNonLatinScript(cleanPrimary) ? romanizeText(cleanPrimary) : null;
 
   return (
     <TouchableOpacity
@@ -83,12 +89,30 @@ export function VerseText({
         </Text>
 
         {/* Primary verse text */}
-        {cleanVerseText(verse.text)}
+        {cleanPrimary}
       </Text>
+
+      {/* Inline Phonetic Romanization for primary verse when enabled */}
+      {primaryRomanized ? (
+        <Text
+          variant="bodySmall"
+          color="textSecondary"
+          style={{
+            marginTop: 4,
+            fontSize: Math.max(12, Math.round(fontSize * 0.85)),
+            lineHeight: Math.round(Math.max(12, fontSize * 0.85) * 1.45),
+            fontStyle: 'italic',
+          }}
+        >
+          {primaryRomanized}
+        </Text>
+      ) : null}
 
       {/* Secondary translation text (Dual Language Mode) */}
       {isDualMode && secondaryVersionAbbr && (() => {
         const secText = secondaryVerse ? cleanVerseText(secondaryVerse.text) : 'Verse not available in this translation.';
+        const secRomanized =
+          showRomanized && secondaryVerse && hasNonLatinScript(secText) ? romanizeText(secText) : null;
         const isSecComplex = secondaryVerse ? isComplexScript(secondaryVerse.text) : false;
         const secFontSize = Math.max(12, Math.round(fontSize * 0.92));
         const secLineHeight = isSecComplex
@@ -153,6 +177,20 @@ export function VerseText({
             >
               {secText}
             </Text>
+            {secRomanized ? (
+              <Text
+                variant="bodySmall"
+                color="textSecondary"
+                style={{
+                  marginTop: 4,
+                  fontSize: Math.max(11, Math.round(secFontSize * 0.85)),
+                  lineHeight: Math.round(Math.max(11, secFontSize * 0.85) * 1.45),
+                  fontStyle: 'italic',
+                }}
+              >
+                {secRomanized}
+              </Text>
+            ) : null}
           </View>
         );
       })()}

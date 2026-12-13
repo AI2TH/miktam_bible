@@ -4,34 +4,52 @@ import { cleanVerseText } from '../utils/bibleUtils';
 
 // ─── BIBLE VERSIONS ──────────────────────────────
 
+function mapAndDedupeVersions(rows: any[], forceDownloaded: boolean = false): BibleVersion[] {
+  const byId = new Map<string, BibleVersion>();
+  for (const r of rows) {
+    const key = String(r.id || '').toLowerCase().trim();
+    if (!key) continue;
+    const isDl = forceDownloaded || r.is_downloaded === 1 || key === 'kjv';
+    const candidate: BibleVersion = {
+      id: r.id,
+      name: r.name,
+      language: r.language,
+      isDownloaded: isDl,
+      downloadDate: r.download_date,
+      totalSizeMb: r.total_size_mb,
+    };
+    const existing = byId.get(key);
+    if (!existing) {
+      byId.set(key, candidate);
+    } else {
+      // Prefer canonical lowercase id and preserve downloaded flag/date if either row had it
+      const keepCandidate = candidate.id === key && existing.id !== key;
+      const mergedDownloaded = existing.isDownloaded || candidate.isDownloaded;
+      const base = keepCandidate ? candidate : existing;
+      byId.set(key, {
+        ...base,
+        isDownloaded: mergedDownloaded,
+        downloadDate: base.downloadDate || candidate.downloadDate || existing.downloadDate,
+      });
+    }
+  }
+  return Array.from(byId.values());
+}
+
 /** Get all registered Bible versions (downloaded or not) */
 export async function getAllVersions(): Promise<BibleVersion[]> {
   const db = getDatabase();
   const rows = await db.getAllAsync<any>('SELECT * FROM bible_versions ORDER BY name');
-  return rows.map(r => ({
-    id: r.id,
-    name: r.name,
-    language: r.language,
-    isDownloaded: r.is_downloaded === 1 || r.id.toLowerCase() === 'kjv',
-    downloadDate: r.download_date,
-    totalSizeMb: r.total_size_mb,
-  }));
+  return mapAndDedupeVersions(rows, false);
 }
 
 /** Get only downloaded versions */
 export async function getDownloadedVersions(): Promise<BibleVersion[]> {
   const db = getDatabase();
   const rows = await db.getAllAsync<any>(
-    'SELECT * FROM bible_versions WHERE is_downloaded = 1 OR LOWER(id) = "kjv" ORDER BY CASE WHEN LOWER(id) = "kjv" THEN 0 ELSE 1 END, name ASC'
+    "SELECT * FROM bible_versions WHERE is_downloaded = 1 OR LOWER(id) = 'kjv' ORDER BY CASE WHEN LOWER(id) = 'kjv' THEN 0 ELSE 1 END, name ASC"
   );
-  return rows.map(r => ({
-    id: r.id,
-    name: r.name,
-    language: r.language,
-    isDownloaded: true,
-    downloadDate: r.download_date,
-    totalSizeMb: r.total_size_mb,
-  }));
+  return mapAndDedupeVersions(rows, true);
 }
 
 export interface BibleLanguageRecord {
@@ -150,7 +168,8 @@ export function getChapterVerses(
 
   const request = queryChapterVerses(normVersion, bookNumber, chapter)
     .then((verses) => {
-      if (chapterRequests.get(key) === request) {
+      // Never cache an empty chapter list so transient lock/load issues never stick
+      if (verses.length > 0 && chapterRequests.get(key) === request) {
         chapterCache.set(key, verses);
         if (chapterCache.size > CHAPTER_CACHE_LIMIT) {
           const oldest = chapterCache.keys().next().value;
