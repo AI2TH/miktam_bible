@@ -612,10 +612,20 @@ for tp in test_prompts:
     print("PROMPT:", tp.splitlines()[-2])
     print("OUTPUT:", ans.strip(), "\\n" + "-"*50)`),
   codeCell(`# 7. Save HF Archive to Drive + Export GGUF (F16 + Q8_0 + Q4_K_M) for llama.rn
+import json
+tok_cfg_path = os.path.join(QA_FINAL_DIR, 'tokenizer_config.json')
+if os.path.exists(tok_cfg_path):
+    tok_cfg = json.load(open(tok_cfg_path, 'r', encoding='utf-8'))
+    if tok_cfg.get('tokenizer_class') == 'TokenizersBackend':
+        tok_cfg['tokenizer_class'] = 'PreTrainedTokenizerFast'
+        json.dump(tok_cfg, open(tok_cfg_path, 'w', encoding='utf-8'), indent=2)
+        print("Normalized tokenizer_class -> PreTrainedTokenizerFast in tokenizer_config.json")
+
 !tar -czf {os.path.join(DRIVE_DIR, 'bible_qa_hf.tar.gz')} -C {WORK_DIR} bible_qa_hf
 print("Backed up HF Q&A model to Drive:", os.path.join(DRIVE_DIR, 'bible_qa_hf.tar.gz'))
 
-!git clone --depth 1 https://github.com/ggml-org/llama.cpp.git /content/llama.cpp || true
+if not os.path.exists('/content/llama.cpp'):
+    !git clone --depth 1 https://github.com/ggml-org/llama.cpp.git /content/llama.cpp
 !pip -q install -r /content/llama.cpp/requirements/requirements-convert_hf_to_gguf.txt || true
 
 # Map custom Bible-only ByteLevel BPE pre-tokenizer hash to canonical gpt2 ByteLevel pre-tokenizer
@@ -628,8 +638,9 @@ if target in src:
     open(base_py, 'w', encoding='utf-8').write(src.replace(target, 'return "gpt2"'))
     print("Patched llama.cpp pre-tokenizer fallback -> gpt2 in", base_py)
 
-!cmake -S /content/llama.cpp -B /content/llama.cpp/build -DGGML_CUDA=OFF >/dev/null
-!cmake --build /content/llama.cpp/build --target llama-quantize -j4
+if not os.path.exists('/content/llama.cpp/build/bin/llama-quantize'):
+    !cmake -S /content/llama.cpp -B /content/llama.cpp/build -DGGML_CUDA=OFF >/dev/null
+    !cmake --build /content/llama.cpp/build --target llama-quantize -j4
 
 f16_gguf = os.path.join(WORK_DIR, 'bible-qa-from-scratch-f16.gguf')
 q8_gguf = os.path.join(DRIVE_DIR, 'bible-qa-from-scratch-q8_0.gguf')
