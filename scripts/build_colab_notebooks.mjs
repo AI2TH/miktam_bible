@@ -99,23 +99,34 @@ const embeddingsNb = makeNotebook([
   codeCell(SETUP_AND_MOUNT_CELL),
   codeCell(LOCATE_CORPUS_CELL),
   codeCell(`# 3. Train a WordPiece Tokenizer strictly on pretrain_corpus.txt (NO outside vocabulary)
+import os
+os.environ['TOKENIZERS_PARALLELISM'] = 'false'
 from tokenizers import Tokenizer, models, normalizers, pre_tokenizers, decoders, trainers
 from transformers import BertTokenizerFast
 
 TOK_DIR = os.path.join(WORK_DIR, 'embed_tokenizer')
 os.makedirs(TOK_DIR, exist_ok=True)
 
+def corpus_lines():
+    with open(os.path.join(WORK_DIR, 'pretrain_corpus.txt'), 'r', encoding='utf-8') as f:
+        for ln in f:
+            s = ln.strip()
+            if s:
+                yield s
+
 wp = Tokenizer(models.WordPiece(unk_token='[UNK]'))
-wp.normalizer = normalizers.BertNormalizer(lowercase=True, clean_text=True, strip_accents=True, handle_chinese_chars=True)
+wp.normalizer = normalizers.BertNormalizer(lowercase=True, clean_text=True, strip_accents=True, handle_chinese_chars=False)
 wp.pre_tokenizer = pre_tokenizers.BertPreTokenizer()
 wp.decoder = decoders.WordPiece(prefix='##')
 
 trainer = trainers.WordPieceTrainer(
     vocab_size=16384,
     min_frequency=2,
+    limit_alphabet=1000,
+    continuing_subword_prefix='##',
     special_tokens=['[PAD]', '[UNK]', '[CLS]', '[SEP]', '[MASK]'],
 )
-wp.train(files=[os.path.join(WORK_DIR, 'pretrain_corpus.txt')], trainer=trainer)
+wp.train_from_iterator(corpus_lines(), trainer=trainer)
 
 # Write vocab.txt (required by BertTokenizerFast & llama.cpp convert_hf_to_gguf.py)
 vocab_items = sorted(wp.get_vocab().items(), key=lambda x: x[1])
@@ -176,7 +187,7 @@ MLM_EPOCHS = 2
 optimizer = torch.optim.AdamW(mlm_model.parameters(), lr=3e-4, weight_decay=0.01)
 total_steps = len(loader) * MLM_EPOCHS
 scheduler = get_cosine_schedule_with_warmup(optimizer, int(0.06 * total_steps), total_steps)
-scaler = torch.cuda.amp.GradScaler()
+scaler = torch.amp.GradScaler('cuda')
 
 mlm_model.train()
 step = 0
@@ -185,7 +196,7 @@ for epoch in range(MLM_EPOCHS):
     for batch in loader:
         optimizer.zero_grad(set_to_none=True)
         batch = {k: v.to(device, non_blocking=True) for k, v in batch.items()}
-        with torch.cuda.amp.autocast():
+        with torch.amp.autocast('cuda'):
             out = mlm_model(**batch)
             loss = out.loss
         scaler.scale(loss).backward()
@@ -246,7 +257,7 @@ TEMP = 0.05
 optimizer = torch.optim.AdamW(encoder.parameters(), lr=1e-4, weight_decay=0.01)
 total_steps = len(pair_loader) * CL_EPOCHS
 scheduler = get_cosine_schedule_with_warmup(optimizer, int(0.05 * total_steps), total_steps)
-scaler = torch.cuda.amp.GradScaler()
+scaler = torch.amp.GradScaler('cuda')
 
 encoder.train()
 step = 0
@@ -256,7 +267,7 @@ for epoch in range(CL_EPOCHS):
         optimizer.zero_grad(set_to_none=True)
         tok_a = {k: v.to(device, non_blocking=True) for k, v in tok_a.items()}
         tok_p = {k: v.to(device, non_blocking=True) for k, v in tok_p.items()}
-        with torch.cuda.amp.autocast():
+        with torch.amp.autocast('cuda'):
             emb_a = mean_pool(encoder(**tok_a).last_hidden_state, tok_a['attention_mask'])
             emb_p = mean_pool(encoder(**tok_p).last_hidden_state, tok_p['attention_mask'])
             logits = (emb_a @ emb_p.T) / TEMP
@@ -323,7 +334,10 @@ scores = probe_q @ probe_c.T
 for qi, qtxt in enumerate(["God loved the world...", "The Lord is my shepherd..."]):
     best = int(torch.argmax(scores[qi]))
     print(f"Query: {qtxt!r} -> Top match: {probe_corpus[best]!r} (cos={scores[qi, best]:.3f})")`),
-  codeCell(`# 7. Export to GGUF (Q8_0) for llama.rn & Copy to Google Drive
+  codeCell(`# 7. Save HF Archive to Drive + Export GGUF (Q8_0) for llama.rn
+!tar -czf {os.path.join(DRIVE_DIR, 'bible_embed_hf.tar.gz')} -C {WORK_DIR} bible_embed_hf
+print("Backed up HF embedding model to Drive:", os.path.join(DRIVE_DIR, 'bible_embed_hf.tar.gz'))
+
 !git clone --depth 1 https://github.com/ggml-org/llama.cpp.git /content/llama.cpp || true
 !pip -q install -r /content/llama.cpp/requirements/requirements-convert_hf_to_gguf.txt || true
 
@@ -332,9 +346,6 @@ q8_gguf = os.path.join(DRIVE_DIR, 'bible-embed-from-scratch-q8_0.gguf')
 
 !python /content/llama.cpp/convert_hf_to_gguf.py {EMB_FINAL_DIR} --outfile {f16_gguf} --outtype f16
 !python /content/llama.cpp/convert_hf_to_gguf.py {EMB_FINAL_DIR} --outfile {q8_gguf} --outtype q8_0
-
-# Also archive HuggingFace folder to Drive
-!tar -czf {os.path.join(DRIVE_DIR, 'bible_embed_hf.tar.gz')} -C {WORK_DIR} bible_embed_hf
 print("Saved GGUF embedding model to Drive:", q8_gguf, f"({os.path.getsize(q8_gguf)/1e6:.2f} MB)")`),
 ]);
 
@@ -351,11 +362,24 @@ const qaSlmNb = makeNotebook([
   codeCell(SETUP_AND_MOUNT_CELL),
   codeCell(LOCATE_CORPUS_CELL),
   codeCell(`# 3. Train a ByteLevel BPE Tokenizer strictly on your Bible Corpus + Q&A Data
+import os, json
+os.environ['TOKENIZERS_PARALLELISM'] = 'false'
 from tokenizers import Tokenizer, models, trainers, pre_tokenizers, decoders
 from transformers import PreTrainedTokenizerFast
 
 TOK_DIR = os.path.join(WORK_DIR, 'qa_tokenizer')
 os.makedirs(TOK_DIR, exist_ok=True)
+
+def qa_corpus_iter():
+    with open(os.path.join(WORK_DIR, 'pretrain_corpus.txt'), 'r', encoding='utf-8') as f:
+        for ln in f:
+            s = ln.strip()
+            if s:
+                yield s
+    with open(os.path.join(WORK_DIR, 'qa_sft_train.jsonl'), 'r', encoding='utf-8') as f:
+        for ln in f:
+            row = json.loads(ln)
+            yield row['prompt'] + ' ' + row['answer']
 
 tok = Tokenizer(models.BPE(unk_token='<|unk|>'))
 tok.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
@@ -366,10 +390,7 @@ trainer = trainers.BpeTrainer(
     min_frequency=2,
     special_tokens=['<|pad|>', '<|bos|>', '<|eos|>', '<|unk|>'],
 )
-tok.train(
-    files=[os.path.join(WORK_DIR, 'pretrain_corpus.txt'), os.path.join(WORK_DIR, 'qa_sft_train.jsonl')],
-    trainer=trainer,
-)
+tok.train_from_iterator(qa_corpus_iter(), trainer=trainer)
 tok.save(os.path.join(TOK_DIR, 'tokenizer.json'))
 
 tokenizer = PreTrainedTokenizerFast(
@@ -439,7 +460,7 @@ GRAD_ACCUM = 2
 optimizer = torch.optim.AdamW(model.parameters(), lr=4e-4, betas=(0.9, 0.95), weight_decay=0.1)
 total_opt_steps = (len(pt_loader) // GRAD_ACCUM) * PT_EPOCHS
 scheduler = get_cosine_schedule_with_warmup(optimizer, int(0.05 * total_opt_steps), total_opt_steps)
-scaler = torch.cuda.amp.GradScaler()
+scaler = torch.amp.GradScaler('cuda')
 
 model.train()
 opt_step = 0
@@ -448,7 +469,7 @@ for epoch in range(PT_EPOCHS):
     for idx, batch in enumerate(pt_loader):
         input_ids = batch['input_ids'].to(device, non_blocking=True)
         labels = batch['labels'].to(device, non_blocking=True)
-        with torch.cuda.amp.autocast():
+        with torch.amp.autocast('cuda'):
             loss = model(input_ids=input_ids, labels=labels).loss / GRAD_ACCUM
         scaler.scale(loss).backward()
         running += loss.item() * GRAD_ACCUM
@@ -489,25 +510,30 @@ class SFTDataset(Dataset):
         a_ids = tokenizer.encode(r['answer'], add_special_tokens=False) + [tokenizer.eos_token_id]
         ids = (p_ids + a_ids)[:512]
         labels = ([-100] * len(p_ids) + a_ids)[:512]
-        pad_len = 512 - len(ids)
-        if pad_len > 0:
-            ids = ids + [tokenizer.pad_token_id] * pad_len
-            labels = labels + [-100] * pad_len
-        attn = [1 if t != tokenizer.pad_token_id else 0 for t in ids]
-        return {
-            'input_ids': torch.tensor(ids, dtype=torch.long),
-            'attention_mask': torch.tensor(attn, dtype=torch.long),
-            'labels': torch.tensor(labels, dtype=torch.long),
-        }
+        return ids, labels
 
-sft_loader = DataLoader(SFTDataset(sft_rows), batch_size=16, shuffle=True, num_workers=2, pin_memory=True)
+def sft_collate(batch):
+    max_len = max(len(x[0]) for x in batch)
+    ids_b, lbl_b, attn_b = [], [], []
+    for ids, labels in batch:
+        pad_len = max_len - len(ids)
+        ids_b.append(ids + [tokenizer.pad_token_id] * pad_len)
+        lbl_b.append(labels + [-100] * pad_len)
+        attn_b.append([1] * len(ids) + [0] * pad_len)
+    return {
+        'input_ids': torch.tensor(ids_b, dtype=torch.long),
+        'attention_mask': torch.tensor(attn_b, dtype=torch.long),
+        'labels': torch.tensor(lbl_b, dtype=torch.long),
+    }
+
+sft_loader = DataLoader(SFTDataset(sft_rows), batch_size=16, shuffle=True, collate_fn=sft_collate, num_workers=2, pin_memory=True)
 
 SFT_EPOCHS = 2
 GRAD_ACCUM = 2
 optimizer = torch.optim.AdamW(model.parameters(), lr=1.5e-4, betas=(0.9, 0.95), weight_decay=0.05)
 total_opt_steps = (len(sft_loader) // GRAD_ACCUM) * SFT_EPOCHS
 scheduler = get_cosine_schedule_with_warmup(optimizer, int(0.05 * total_opt_steps), total_opt_steps)
-scaler = torch.cuda.amp.GradScaler()
+scaler = torch.amp.GradScaler('cuda')
 
 model.train()
 opt_step = 0
@@ -517,7 +543,7 @@ for epoch in range(SFT_EPOCHS):
         input_ids = batch['input_ids'].to(device, non_blocking=True)
         attention_mask = batch['attention_mask'].to(device, non_blocking=True)
         labels = batch['labels'].to(device, non_blocking=True)
-        with torch.cuda.amp.autocast():
+        with torch.amp.autocast('cuda'):
             loss = model(input_ids=input_ids, attention_mask=attention_mask, labels=labels).loss / GRAD_ACCUM
         scaler.scale(loss).backward()
         running += loss.item() * GRAD_ACCUM
@@ -542,7 +568,7 @@ print("Saved final SFT Bible Q&A model to:", QA_FINAL_DIR)`),
 with open(os.path.join(WORK_DIR, 'qa_sft_eval.jsonl'), 'r', encoding='utf-8') as f:
     eval_rows = [json.loads(line) for line in f][:400]
 
-eval_loader = DataLoader(SFTDataset(eval_rows), batch_size=16, shuffle=False)
+eval_loader = DataLoader(SFTDataset(eval_rows), batch_size=16, shuffle=False, collate_fn=sft_collate)
 model.eval()
 eval_losses = []
 with torch.no_grad():
@@ -550,7 +576,7 @@ with torch.no_grad():
         input_ids = batch['input_ids'].to(device)
         attention_mask = batch['attention_mask'].to(device)
         labels = batch['labels'].to(device)
-        with torch.cuda.amp.autocast():
+        with torch.amp.autocast('cuda'):
             eval_losses.append(model(input_ids=input_ids, attention_mask=attention_mask, labels=labels).loss.item())
 
 mean_eval_loss = sum(eval_losses) / len(eval_losses)
@@ -562,13 +588,16 @@ test_prompts = [
     "Context:\\nGenesis 1:1: In the beginning God created the heaven and the earth.\\n\\n### Question: What does Revelation 22:21 say?\\n### Answer:",
 ]
 for tp in test_prompts:
-    inputs = tokenizer(tp, return_tensors='pt').to(device)
+    inputs = tokenizer(tp, return_tensors='pt', return_token_type_ids=False).to(device)
     with torch.no_grad():
         gen = model.generate(**inputs, max_new_tokens=96, do_sample=False, eos_token_id=tokenizer.eos_token_id, pad_token_id=tokenizer.pad_token_id)
     ans = tokenizer.decode(gen[0][inputs['input_ids'].shape[1]:], skip_special_tokens=True)
     print("PROMPT:", tp.splitlines()[-2])
     print("OUTPUT:", ans.strip(), "\\n" + "-"*50)`),
-  codeCell(`# 7. Export to GGUF (F16 + Q8_0 + Q4_K_M) for llama.rn & Save to Google Drive
+  codeCell(`# 7. Save HF Archive to Drive + Export GGUF (F16 + Q8_0 + Q4_K_M) for llama.rn
+!tar -czf {os.path.join(DRIVE_DIR, 'bible_qa_hf.tar.gz')} -C {WORK_DIR} bible_qa_hf
+print("Backed up HF Q&A model to Drive:", os.path.join(DRIVE_DIR, 'bible_qa_hf.tar.gz'))
+
 !git clone --depth 1 https://github.com/ggml-org/llama.cpp.git /content/llama.cpp || true
 !pip -q install -r /content/llama.cpp/requirements/requirements-convert_hf_to_gguf.txt || true
 !cmake -S /content/llama.cpp -B /content/llama.cpp/build -DGGML_CUDA=OFF >/dev/null
@@ -582,7 +611,6 @@ q4_gguf = os.path.join(DRIVE_DIR, 'bible-qa-from-scratch-q4_k_m.gguf')
 !python /content/llama.cpp/convert_hf_to_gguf.py {QA_FINAL_DIR} --outfile {q8_gguf} --outtype q8_0
 !/content/llama.cpp/build/bin/llama-quantize {f16_gguf} {q4_gguf} Q4_K_M
 
-!tar -czf {os.path.join(DRIVE_DIR, 'bible_qa_hf.tar.gz')} -C {WORK_DIR} bible_qa_hf
 print("Saved GGUF Q4_K_M:", q4_gguf, f"({os.path.getsize(q4_gguf)/1e6:.2f} MB)")
 print("Saved GGUF Q8_0:", q8_gguf, f"({os.path.getsize(q8_gguf)/1e6:.2f} MB)")`),
 ]);
