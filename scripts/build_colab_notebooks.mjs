@@ -348,6 +348,16 @@ print("Backed up HF embedding model to Drive:", os.path.join(DRIVE_DIR, 'bible_e
 !git clone --depth 1 https://github.com/ggml-org/llama.cpp.git /content/llama.cpp || true
 !pip -q install -r /content/llama.cpp/requirements/requirements-convert_hf_to_gguf.txt || true
 
+# Allow custom Bible-only WordPiece tokenizer hash not in upstream llama.cpp lookup table
+base_py = '/content/llama.cpp/conversion/base.py'
+if not os.path.exists(base_py):
+    base_py = '/content/llama.cpp/convert_hf_to_gguf.py'
+src = open(base_py, 'r', encoding='utf-8').read()
+target = 'raise NotImplementedError("BPE pre-tokenizer was not recognized - update get_vocab_base_pre()")'
+if target in src:
+    open(base_py, 'w', encoding='utf-8').write(src.replace(target, 'return "default"'))
+    print("Patched llama.cpp pre-tokenizer fallback -> default in", base_py)
+
 f16_gguf = os.path.join(WORK_DIR, 'bible-embed-from-scratch-f16.gguf')
 q8_gguf = os.path.join(DRIVE_DIR, 'bible-embed-from-scratch-q8_0.gguf')
 
@@ -607,6 +617,17 @@ print("Backed up HF Q&A model to Drive:", os.path.join(DRIVE_DIR, 'bible_qa_hf.t
 
 !git clone --depth 1 https://github.com/ggml-org/llama.cpp.git /content/llama.cpp || true
 !pip -q install -r /content/llama.cpp/requirements/requirements-convert_hf_to_gguf.txt || true
+
+# Map custom Bible-only ByteLevel BPE pre-tokenizer hash to canonical gpt2 ByteLevel pre-tokenizer
+base_py = '/content/llama.cpp/conversion/base.py'
+if not os.path.exists(base_py):
+    base_py = '/content/llama.cpp/convert_hf_to_gguf.py'
+src = open(base_py, 'r', encoding='utf-8').read()
+target = 'raise NotImplementedError("BPE pre-tokenizer was not recognized - update get_vocab_base_pre()")'
+if target in src:
+    open(base_py, 'w', encoding='utf-8').write(src.replace(target, 'return "gpt2"'))
+    print("Patched llama.cpp pre-tokenizer fallback -> gpt2 in", base_py)
+
 !cmake -S /content/llama.cpp -B /content/llama.cpp/build -DGGML_CUDA=OFF >/dev/null
 !cmake --build /content/llama.cpp/build --target llama-quantize -j4
 
