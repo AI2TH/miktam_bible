@@ -65,5 +65,6 @@ check_concordance_counts.js
 *.apk
 *.aab
 build-output/
+scripts/training_output/
 cache_vref.txt
 .kimchi/
