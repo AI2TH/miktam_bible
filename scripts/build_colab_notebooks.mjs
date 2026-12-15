@@ -128,19 +128,23 @@ trainer = trainers.WordPieceTrainer(
 )
 wp.train_from_iterator(corpus_lines(), trainer=trainer)
 
-# Write vocab.txt (required by BertTokenizerFast & llama.cpp convert_hf_to_gguf.py)
+# Save tokenizer.json + vocab.txt (required by BertTokenizerFast & llama.cpp convert_hf_to_gguf.py)
+tokenizer = BertTokenizerFast(
+    tokenizer_object=wp,
+    unk_token='[UNK]',
+    pad_token='[PAD]',
+    cls_token='[CLS]',
+    sep_token='[SEP]',
+    mask_token='[MASK]',
+    do_lower_case=True,
+    model_max_length=128,
+)
+tokenizer.save_pretrained(TOK_DIR)
 vocab_items = sorted(wp.get_vocab().items(), key=lambda x: x[1])
 vocab_txt_path = os.path.join(TOK_DIR, 'vocab.txt')
 with open(vocab_txt_path, 'w', encoding='utf-8') as vf:
     for tok, _idx in vocab_items:
         vf.write(tok + '\\n')
-
-tokenizer = BertTokenizerFast(
-    vocab_file=vocab_txt_path,
-    do_lower_case=True,
-    model_max_length=128,
-)
-tokenizer.save_pretrained(TOK_DIR)
 print("Trained Bible-only WordPiece vocab size:", tokenizer.vocab_size)
 sample_toks = tokenizer.tokenize("For God so loved the world (Strong's G26 agape)")
 print("Sample tokens:", sample_toks)
@@ -288,6 +292,9 @@ for epoch in range(CL_EPOCHS):
 EMB_FINAL_DIR = os.path.join(WORK_DIR, 'bible_embed_hf')
 encoder.save_pretrained(EMB_FINAL_DIR)
 tokenizer.save_pretrained(EMB_FINAL_DIR)
+import shutil
+if not os.path.exists(os.path.join(EMB_FINAL_DIR, 'vocab.txt')) and os.path.exists(vocab_txt_path):
+    shutil.copy2(vocab_txt_path, os.path.join(EMB_FINAL_DIR, 'vocab.txt'))
 print("Saved final contrastive Bible encoder to:", EMB_FINAL_DIR)`),
   codeCell(`# 6. Held-Out Retrieval Benchmark (Recall@1, Recall@5, MRR) + Sample Query Check
 encoder.eval()
@@ -394,7 +401,7 @@ tok.train_from_iterator(qa_corpus_iter(), trainer=trainer)
 tok.save(os.path.join(TOK_DIR, 'tokenizer.json'))
 
 tokenizer = PreTrainedTokenizerFast(
-    tokenizer_file=os.path.join(TOK_DIR, 'tokenizer.json'),
+    tokenizer_object=tok,
     bos_token='<|bos|>',
     eos_token='<|eos|>',
     unk_token='<|unk|>',
