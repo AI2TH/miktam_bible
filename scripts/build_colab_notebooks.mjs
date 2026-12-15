@@ -99,29 +99,41 @@ const embeddingsNb = makeNotebook([
   codeCell(SETUP_AND_MOUNT_CELL),
   codeCell(LOCATE_CORPUS_CELL),
   codeCell(`# 3. Train a WordPiece Tokenizer strictly on pretrain_corpus.txt (NO outside vocabulary)
-from tokenizers import BertWordPieceTokenizer
+from tokenizers import Tokenizer, models, normalizers, pre_tokenizers, decoders, trainers
 from transformers import BertTokenizerFast
 
 TOK_DIR = os.path.join(WORK_DIR, 'embed_tokenizer')
 os.makedirs(TOK_DIR, exist_ok=True)
 
-wp = BertWordPieceTokenizer(lowercase=True, clean_text=True, strip_accents=True)
-wp.train(
-    files=[os.path.join(WORK_DIR, 'pretrain_corpus.txt')],
+wp = Tokenizer(models.WordPiece(unk_token='[UNK]'))
+wp.normalizer = normalizers.BertNormalizer(lowercase=True, clean_text=True, strip_accents=True, handle_chinese_chars=True)
+wp.pre_tokenizer = pre_tokenizers.BertPreTokenizer()
+wp.decoder = decoders.WordPiece(prefix='##')
+
+trainer = trainers.WordPieceTrainer(
     vocab_size=16384,
     min_frequency=2,
     special_tokens=['[PAD]', '[UNK]', '[CLS]', '[SEP]', '[MASK]'],
 )
-wp.save_model(TOK_DIR)
+wp.train(files=[os.path.join(WORK_DIR, 'pretrain_corpus.txt')], trainer=trainer)
+
+# Write vocab.txt (required by BertTokenizerFast & llama.cpp convert_hf_to_gguf.py)
+vocab_items = sorted(wp.get_vocab().items(), key=lambda x: x[1])
+vocab_txt_path = os.path.join(TOK_DIR, 'vocab.txt')
+with open(vocab_txt_path, 'w', encoding='utf-8') as vf:
+    for tok, _idx in vocab_items:
+        vf.write(tok + '\\n')
 
 tokenizer = BertTokenizerFast(
-    vocab_file=os.path.join(TOK_DIR, 'vocab.txt'),
+    vocab_file=vocab_txt_path,
     do_lower_case=True,
     model_max_length=128,
 )
 tokenizer.save_pretrained(TOK_DIR)
 print("Trained Bible-only WordPiece vocab size:", tokenizer.vocab_size)
-print("Sample tokens:", tokenizer.tokenize("For God so loved the world (Strong's G26 agape)"))`),
+sample_toks = tokenizer.tokenize("For God so loved the world (Strong's G26 agape)")
+print("Sample tokens:", sample_toks)
+assert tokenizer.vocab_size > 5000 and '[UNK]' not in sample_toks, f"Tokenizer failed: size={tokenizer.vocab_size}, tokens={sample_toks}"`),
   codeCell(`# 4. Stage 1: Masked Language Modeling (MLM) Pretraining from Random Initialization
 import math, random, torch
 from torch.utils.data import Dataset, DataLoader
@@ -369,7 +381,10 @@ tokenizer = PreTrainedTokenizerFast(
     model_max_length=512,
 )
 tokenizer.save_pretrained(TOK_DIR)
-print("Trained Bible-only BPE vocab size:", len(tokenizer))`),
+print("Trained Bible-only BPE vocab size:", len(tokenizer))
+sample_toks = tokenizer.tokenize("Context: John 3:16 For God so loved the world")
+print("Sample tokens:", sample_toks)
+assert len(tokenizer) > 5000, f"BPE tokenizer vocab too small: {len(tokenizer)}"`),
   codeCell(`# 4. Initialize LlamaForCausalLM 100% From Random Weights + Stage 1 Pretraining
 import math, random, torch
 from torch.utils.data import Dataset, DataLoader
