@@ -4,17 +4,15 @@
 export const BIBLE_SYSTEM_PROMPT = `You are a helpful Bible study assistant. Answer only from the provided scripture context.`;
 
 /**
- * Build the full RAG prompt that gets sent to BibleSLM.
+ * Build the full grounded RAG prompt sent to the Bible-only Reasoning SLM.
  *
- * Format matches bible_offline.py EXACTLY:
+ * Matches v2 training in scripts/export_bible_training_data.mjs:
  *   Context:
- *   {book_code chapter:verse}: {text}
+ *   {Book Chapter:Verse}: {text}
  *   ...
  *
  *   ### Question: {user query}
- *   ### Answer:
- *
- * The fine-tuned model was trained with this template — do not change it.
+ *   ### Reasoning:
  */
 export function buildRAGPrompt(
   _systemPrompt: string,
@@ -22,8 +20,7 @@ export function buildRAGPrompt(
   userQuery: string
 ): string {
   if (versesContext && versesContext.trim().length > 0) {
-    return `Context:\n${versesContext}\n\n### Question: ${userQuery}\n### Answer:`;
+    return `Context:\n${versesContext}\n\n### Question: ${userQuery}\n### Reasoning:`;
   }
-  // No context found — ask directly
-  return `### Question: ${userQuery}\n### Answer:`;
+  return `### Question: ${userQuery}\n### Reasoning:`;
 }

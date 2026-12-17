@@ -4,8 +4,8 @@ import * as FileSystem from 'expo-file-system/legacy';
 let context: LlamaContext | null = null;
 let loadedPath: string | null = null;
 
-/** Files smaller than this cannot be a usable GGUF model (truncated or placeholder download). */
-const MIN_MODEL_BYTES = 50 * 1024 * 1024;
+/** Files smaller than this cannot be a usable GGUF model (v2 Q4_K_M is ~22.6 MB). */
+const MIN_MODEL_BYTES = 10 * 1024 * 1024;
 
 /**
  * Initialize the LLM engine with a GGUF model file.
@@ -91,11 +91,11 @@ export async function generateResponse(
     {
       prompt,
       n_predict: maxTokens,
-      temperature: 0.7,
+      temperature: 0.0,
       top_k: 40,
-      top_p: 0.9,
-      penalty_repeat: 1.1,
-      stop: ['### Question:', '### Question', '\nContext:', '<|im_end|>', '<|endoftext|>'],
+      top_p: 1.0,
+      penalty_repeat: 1.0,
+      stop: ['### Question:', '### Question', '\nContext:', '<|eos|>', '<|im_end|>', '<|endoftext|>'],
     },
     (data) => {
       if (data.token) {
