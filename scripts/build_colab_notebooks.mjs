@@ -439,7 +439,7 @@ def qa_corpus_iter():
         with open(os.path.join(WORK_DIR, fname), 'r', encoding='utf-8') as f:
             for ln in f:
                 row = json.loads(ln)
-                yield row['full_text']
+                yield row.get('full_text') or (row['prompt'] + row['answer'])
 
 tok = Tokenizer(models.BPE(unk_token='<|unk|>'))
 tok.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
