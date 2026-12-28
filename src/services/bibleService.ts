@@ -211,7 +211,7 @@ async function queryChapterVerses(
         console.log(`[bibleService] No verses at all in DB for ${normVersion}, falling back to kjv`);
         rows = await db.getAllAsync<any>(
           `SELECT * FROM verses
-           WHERE version_id = 'kjv' AND book_number = ? AND chapter = ?
+           WHERE LOWER(version_id) = 'kjv' AND book_number = ? AND chapter = ?
            ORDER BY verse_number`,
           [bookNumber, chapter]
         );

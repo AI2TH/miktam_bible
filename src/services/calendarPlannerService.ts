@@ -1,7 +1,12 @@
-import { getDatabase } from './database';
+import { getDatabase, runWriteTransaction } from './database';
 import { generateUUID } from '../utils/uuid';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
+import {
+  eventDedupKey,
+  todoDedupKey,
+  type ValidatedChurchCalendar,
+} from './churchCalendarImport';
 
 export interface CalendarTodo {
   id: string;
@@ -71,6 +76,7 @@ export async function toggleTodo(id: string, isCompleted: boolean): Promise<void
     ]);
   } catch (e) {
     console.error('[calendarPlannerService] Failed to toggle todo:', e);
+    throw e;
   }
 }
 
@@ -81,6 +87,7 @@ export async function deleteTodo(id: string): Promise<void> {
     await db.runAsync('DELETE FROM calendar_todos WHERE id = ?', [id]);
   } catch (e) {
     console.error('[calendarPlannerService] Failed to delete todo:', e);
+    throw e;
   }
 }
 
@@ -159,7 +166,7 @@ export async function deleteEvent(id: string): Promise<void> {
     await db.runAsync('DELETE FROM calendar_events WHERE id = ?', [id]);
   } catch (e) {
     console.error('[calendarPlannerService] Failed to delete event:', e);
-    return;
+    throw e;
   }
   // Cancel the pending reminder so a deleted event does not still notify
   if (Platform.OS !== 'web') {
@@ -197,6 +204,100 @@ export async function getCalendarBadgeDates(
   }
 }
 
+export interface ChurchImportSummary {
+  promisesSaved: number;
+  eventsAdded: number;
+  eventsSkipped: number;
+  todosAdded: number;
+  todosSkipped: number;
+}
+
+/**
+ * Atomically import a validated church calendar bundle into SQLite:
+ * - Saves yearly/monthly promise verses (overwriting same type + targetDate)
+ * - Adds meetings/events & to-dos while skipping duplicates on re-import
+ * - Schedules local reminders for future events after commit
+ */
+export async function importChurchCalendar(pack: ValidatedChurchCalendar): Promise<ChurchImportSummary> {
+  const now = new Date().toISOString();
+  const createdEvents: Array<{ id: string; date: string; time?: string; title: string; location?: string }> = [];
+  let promisesSaved = 0;
+  let eventsAdded = 0;
+  let eventsSkipped = 0;
+  let todosAdded = 0;
+  let todosSkipped = 0;
+
+  await runWriteTransaction(async (db) => {
+    for (const p of pack.promises) {
+      await db.runAsync(
+        'DELETE FROM verse_calendar WHERE calendar_type = ? AND target_date = ?',
+        [p.calendarType, p.targetDate]
+      );
+      await db.runAsync(
+        `INSERT INTO verse_calendar (id, source, version_id, book_number, chapter, verse_number, calendar_type, target_date)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [generateUUID(), `church:${pack.churchName}`, p.versionId, p.bookNumber, p.chapter, p.verseNumber, p.calendarType, p.targetDate]
+      );
+      promisesSaved++;
+    }
+
+    const existingEvents = await db.getAllAsync<{ date: string; title: string; event_time: string | null }>(
+      'SELECT date, title, event_time FROM calendar_events'
+    );
+    const seenEvents = new Set(existingEvents.map((e) => eventDedupKey(e.date, e.title, e.event_time)));
+
+    for (const ev of pack.events) {
+      const key = eventDedupKey(ev.date, ev.title, ev.eventTime);
+      if (seenEvents.has(key)) {
+        eventsSkipped++;
+        continue;
+      }
+      seenEvents.add(key);
+      const id = generateUUID();
+      await db.runAsync(
+        `INSERT INTO calendar_events (id, date, title, event_time, location, notes, reminder_enabled, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, ev.date, ev.title, ev.eventTime || null, ev.location || null, ev.notes || null, ev.reminderEnabled ? 1 : 0, now]
+      );
+      eventsAdded++;
+      if (ev.reminderEnabled) {
+        createdEvents.push({ id, date: ev.date, time: ev.eventTime, title: ev.title, location: ev.location });
+      }
+    }
+
+    const existingTodos = await db.getAllAsync<{ date: string; title: string }>(
+      'SELECT date, title FROM calendar_todos'
+    );
+    const seenTodos = new Set(existingTodos.map((t) => todoDedupKey(t.date, t.title)));
+
+    for (const td of pack.todos) {
+      const key = todoDedupKey(td.date, td.title);
+      if (seenTodos.has(key)) {
+        todosSkipped++;
+        continue;
+      }
+      seenTodos.add(key);
+      await db.runAsync(
+        'INSERT INTO calendar_todos (id, date, title, is_completed, created_at) VALUES (?, ?, ?, 0, ?)',
+        [generateUUID(), td.date, td.title, now]
+      );
+      todosAdded++;
+    }
+  });
+
+  if (Platform.OS !== 'web') {
+    for (const ev of createdEvents) {
+      try {
+        await scheduleEventReminder(ev.id, ev.date, ev.time, ev.title, ev.location);
+      } catch (err) {
+        console.warn('[calendarPlannerService] Failed to schedule imported event reminder:', err);
+      }
+    }
+  }
+
+  return { promisesSaved, eventsAdded, eventsSkipped, todosAdded, todosSkipped };
+}
+
 /** Schedule a notification for an event */
 function eventReminderId(eventId: string): string {
   return `event_${eventId}`;
@@ -221,8 +322,10 @@ async function scheduleEventReminder(
       const period = ampmMatch[3]?.toUpperCase();
       if (period === 'PM' && h < 12) h += 12;
       if (period === 'AM' && h === 12) h = 0;
-      hour = h;
-      minute = m;
+      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+        hour = h;
+        minute = m;
+      }
     }
   }
 
@@ -243,6 +346,7 @@ async function scheduleEventReminder(
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date: targetDate,
+        channelId: 'default',
       },
     });
   }

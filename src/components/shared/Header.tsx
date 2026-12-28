@@ -14,6 +14,9 @@ interface HeaderProps {
   titleSuffix?: string;
   /** Lines the title may wrap to before it is truncated */
   titleLines?: number;
+  /** Makes the title row a tappable dropdown trigger (e.g., Book/Chapter selector) */
+  onTitlePress?: () => void;
+  titleDropdown?: boolean;
   subtitle?: string;
   showBack?: boolean;
   onBack?: () => void;
@@ -31,6 +34,8 @@ export function Header({
   title,
   titleSuffix,
   titleLines = 1,
+  onTitlePress,
+  titleDropdown = false,
   subtitle,
   showBack = false,
   onBack,
@@ -103,14 +108,46 @@ export function Header({
 
           <View style={styles.titleWrapper}>
             {title && titleSuffix ? (
-              <View style={styles.titleRow} accessible accessibilityRole="header" accessibilityLabel={`${title} ${titleSuffix}`}>
-                <Text variant="h2" numberOfLines={titleLines} ellipsizeMode="tail" style={[styles.title, styles.titleShrink]}>
-                  {title}
-                </Text>
-                <Text variant="h2" numberOfLines={1} style={[styles.title, styles.titleSuffix]}>
-                  {titleSuffix}
-                </Text>
-              </View>
+              onTitlePress ? (
+                <TouchableOpacity
+                  onPress={onTitlePress}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${title} ${titleSuffix}. Change book, chapter, or verse`}
+                  style={[
+                    styles.titleDropdownBtn,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                      borderRadius: borderRadius.md,
+                    },
+                  ]}
+                >
+                  <Text variant="h2" numberOfLines={titleLines} ellipsizeMode="tail" style={[styles.title, styles.titleShrink]}>
+                    {title}
+                  </Text>
+                  <Text variant="h2" numberOfLines={1} style={[styles.title, styles.titleSuffix]}>
+                    {titleSuffix}
+                  </Text>
+                  {titleDropdown && (
+                    <Ionicons
+                      name="chevron-down"
+                      size={18}
+                      color={colors.primary}
+                      style={styles.titleChevron}
+                    />
+                  )}
+                </TouchableOpacity>
+              ) : (
+                <View style={styles.titleRow} accessible accessibilityRole="header" accessibilityLabel={`${title} ${titleSuffix}`}>
+                  <Text variant="h2" numberOfLines={titleLines} ellipsizeMode="tail" style={[styles.title, styles.titleShrink]}>
+                    {title}
+                  </Text>
+                  <Text variant="h2" numberOfLines={1} style={[styles.title, styles.titleSuffix]}>
+                    {titleSuffix}
+                  </Text>
+                </View>
+              )
             ) : title ? (
               <Text variant="h2" numberOfLines={titleLines} ellipsizeMode="tail" style={styles.title}>
                 {title}
@@ -218,6 +255,19 @@ const styles = StyleSheet.create({
   titleSuffix: {
     flexShrink: 0,
     marginLeft: 6,
+  },
+  titleDropdownBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  titleChevron: {
+    flexShrink: 0,
+    marginLeft: 4,
   },
   toolbar: {
     flexDirection: 'row',

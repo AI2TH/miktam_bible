@@ -9,7 +9,7 @@ import { ReadingStats } from '../../src/components/calendar/ReadingStats';
 import { getStreakCount, getReadingStats, getReadDatesInRange } from '../../src/services/readingProgressService';
 import { getPromiseVerse, savePromiseVerse, deletePromiseVerse, SUGGESTED_PROMISE_VERSES, PromiseVerseInfo } from '../../src/services/calendarService';
 import { getVerse } from '../../src/services/bibleService';
-import { useReaderStore } from '../../src/stores/readerStore';
+import { useReaderStore, CHAPTERS_PER_BOOK } from '../../src/stores/readerStore';
 import { BOOK_NAMES } from '../../src/utils/constants';
 import { cleanVerseText, getVersionAbbreviation } from '../../src/utils/bibleUtils';
 import { getBookName } from '../../src/utils/bookTranslations';
@@ -24,6 +24,8 @@ import { isDatabaseInitialized } from '../../src/services/database';
 import { guarded } from '../../src/utils/reportError';
 import { DailyTodoList } from '../../src/components/calendar/DailyTodoList';
 import { ChurchMeetingPlanner } from '../../src/components/calendar/ChurchMeetingPlanner';
+import { ChurchImportSheet } from '../../src/components/calendar/ChurchImportSheet';
+import { syncSubscribedChurchCalendars } from '../../src/services/churchCalendarSyncService';
 import {
   getTodosForDate,
   addTodo,
@@ -35,6 +37,7 @@ import {
   getCalendarBadgeDates,
   CalendarTodo,
   CalendarEvent,
+  type ChurchImportSummary,
 } from '../../src/services/calendarPlannerService';
 import {
   getActiveReadingPlan,
@@ -44,16 +47,6 @@ import {
   ReadingPlan,
   ReadingPlanDay,
 } from '../../src/services/readingPlanService';
-
-const CHAPTERS_PER_BOOK: Record<number, number> = {
-  1: 50, 2: 40, 3: 27, 4: 36, 5: 34, 6: 24, 7: 21, 8: 4, 9: 31, 10: 24,
-  11: 22, 12: 25, 13: 29, 14: 36, 15: 10, 16: 13, 17: 10, 18: 42, 19: 150, 20: 31,
-  21: 12, 22: 8, 23: 66, 24: 52, 25: 5, 26: 48, 27: 12, 28: 14, 29: 3, 30: 9,
-  31: 1, 32: 4, 33: 7, 34: 3, 35: 3, 36: 3, 37: 2, 38: 14, 39: 4,
-  40: 28, 41: 16, 42: 24, 43: 21, 44: 28, 45: 16, 46: 16, 47: 13, 48: 6, 49: 6,
-  50: 4, 51: 4, 52: 5, 53: 3, 54: 6, 55: 4, 56: 3, 57: 1, 58: 13, 59: 5,
-  60: 5, 61: 3, 62: 5, 63: 1, 64: 1, 65: 1, 66: 22
-};
 
 export default function CalendarScreen() {
   const { colors, spacing, borderRadius } = useTheme();
@@ -73,6 +66,7 @@ export default function CalendarScreen() {
   const [showSelector, setShowSelector] = useState(false);
   const [selectorType, setSelectorType] = useState<'monthly' | 'yearly'>('yearly');
   const [selectorMode, setSelectorMode] = useState<'suggested' | 'custom'>('suggested');
+  const [showImportSheet, setShowImportSheet] = useState(false);
 
   // Custom Selection State
   const [customBookNum, setCustomBookNum] = useState<number>(43); // Default John
@@ -124,14 +118,15 @@ export default function CalendarScreen() {
     }
   };
 
-  const loadPlanData = async () => {
+  const loadPlanData = async (isActive: () => boolean = () => true) => {
     try {
       if (!isDatabaseInitialized()) return;
       const plan = await getActiveReadingPlan();
+      if (!isActive()) return;
       setReadingPlan(plan);
       if (plan) {
         const reading = await getTodayReading(plan.id);
-        setTodayReading(reading);
+        if (isActive()) setTodayReading(reading);
       } else {
         setTodayReading(null);
       }
@@ -183,7 +178,7 @@ export default function CalendarScreen() {
       // Load Planner & Plan data
       if (isActive()) {
         await loadPlannerData(selectedDateRef.current);
-        await loadPlanData();
+        await loadPlanData(isActive);
       }
     } catch (e) {
       console.error('[Calendar] Failed to load progress or promise data:', e);
@@ -195,6 +190,14 @@ export default function CalendarScreen() {
   useEffect(() => {
     const signal = { cancelled: false };
     loadProgressAndPromises(signal);
+    // Automatically pull newly added events/verses from subscribed church sheets when online
+    syncSubscribedChurchCalendars()
+      .then((res) => {
+        if (!signal.cancelled && (res.eventsAdded > 0 || res.todosAdded > 0 || res.promisesSaved > 0)) {
+          loadProgressAndPromises(signal);
+        }
+      })
+      .catch(() => {});
     const unsubscribe = navigation.addListener('focus', () => {
       loadProgressAndPromises(signal);
     });
@@ -251,7 +254,19 @@ export default function CalendarScreen() {
   const handleOpenSelector = (type: 'monthly' | 'yearly') => {
     setSelectorType(type);
     setSelectorMode('suggested');
+    setCustomBookNum(43);
+    setCustomChapter('3');
+    setCustomVerse('16');
     setShowSelector(true);
+  };
+
+  const handleChurchCalendarImported = (summary: ChurchImportSummary, churchName: string) => {
+    setShowImportSheet(false);
+    loadProgressAndPromises();
+    Alert.alert(
+      'Calendar Imported',
+      `${churchName}:\n• ${summary.promisesSaved} promise verse(s) saved\n• ${summary.eventsAdded} meeting(s) added (${summary.eventsSkipped} skipped as duplicates)\n• ${summary.todosAdded} task(s) added (${summary.todosSkipped} skipped)`
+    );
   };
 
   const handleSelectSuggested = async (suggested: typeof SUGGESTED_PROMISE_VERSES[0]) => {
@@ -279,14 +294,24 @@ export default function CalendarScreen() {
   };
 
   const handleSaveCustom = async () => {
-    const chapNum = parseInt(customChapter);
-    const vNum = parseInt(customVerse);
-
-    if (!chapNum || chapNum <= 0) {
+    const chapTrim = customChapter.trim();
+    const verseTrim = customVerse.trim();
+    if (!/^\d+$/.test(chapTrim)) {
       Alert.alert('Invalid Chapter', 'Please enter a valid chapter number.');
       return;
     }
-    if (!vNum || vNum <= 0) {
+    if (!/^\d+$/.test(verseTrim)) {
+      Alert.alert('Invalid Verse', 'Please enter a valid verse number.');
+      return;
+    }
+    const chapNum = parseInt(chapTrim, 10);
+    const vNum = parseInt(verseTrim, 10);
+
+    if (chapNum <= 0) {
+      Alert.alert('Invalid Chapter', 'Please enter a valid chapter number.');
+      return;
+    }
+    if (vNum <= 0) {
       Alert.alert('Invalid Verse', 'Please enter a valid verse number.');
       return;
     }
@@ -301,6 +326,7 @@ export default function CalendarScreen() {
     try {
       // 1. Fetch verse text to verify offline availability
       const dbVerse = await getVerse(currentVersionId, customBookNum, chapNum, vNum);
+      let saveVersion = currentVersionId;
       if (!dbVerse) {
         // Fallback to KJV lookup in case the preferred version has partial text
         const fallbackVerse = await getVerse('kjv', customBookNum, chapNum, vNum);
@@ -312,14 +338,15 @@ export default function CalendarScreen() {
           setSavingCustom(false);
           return;
         }
+        saveVersion = 'kjv';
       }
 
-      // 2. Save custom promise verse
+      // 2. Save custom promise verse with the version where it actually exists
       const targetDate = selectorType === 'yearly' ? currentYear : currentMonthStr;
       await savePromiseVerse(
         selectorType,
         targetDate,
-        currentVersionId,
+        saveVersion,
         customBookNum,
         chapNum,
         vNum,
@@ -341,7 +368,11 @@ export default function CalendarScreen() {
     navigateTo(promise.bookNumber, promise.chapter);
     router.push({
       pathname: '/(tabs)/read/[book]/[chapter]',
-      params: { book: promise.bookNumber.toString(), chapter: promise.chapter.toString() }
+      params: {
+        book: promise.bookNumber.toString(),
+        chapter: promise.chapter.toString(),
+        verse: promise.verseNumber.toString(),
+      },
     });
   };
 
@@ -398,7 +429,33 @@ export default function CalendarScreen() {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
-      <Header title="Calendar & Planner" />
+      <Header
+        title="Calendar & Planner"
+        rightAction={
+          <TouchableOpacity
+            onPress={() => setShowImportSheet(true)}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Import church calendar"
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth: 1,
+              borderRadius: borderRadius.full,
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+            }}
+          >
+            <Ionicons name="cloud-download-outline" size={16} color={colors.primary} />
+            <Text variant="caption" color="primary" style={{ fontWeight: '700' }}>
+              Import
+            </Text>
+          </TouchableOpacity>
+        }
+      />
       <ScrollView contentContainerStyle={[styles.content, { padding: spacing.base, gap: spacing.lg, paddingBottom: spacing['2xl'] }]} showsVerticalScrollIndicator={false}>
         {/* ─── 1. PROMISE VERSES ON TOP (Gold Premium Aesthetic) ─── */}
         <View style={styles.sectionHeader}>
@@ -534,7 +591,7 @@ export default function CalendarScreen() {
                 </Text>
               </View>
               <TouchableOpacity
-                onPress={() => router.push('/(tabs)/plans' as any)}
+                onPress={() => router.navigate('/(tabs)/plans' as any)}
                 style={[styles.planLinkChip, { backgroundColor: colors.surfaceElevated, borderColor: colors.border, borderWidth: 1 }]}
               >
                 <Text variant="caption" color="primary" style={{ fontWeight: 'bold' }}>
@@ -558,7 +615,7 @@ export default function CalendarScreen() {
                 </Text>
               </View>
               <TouchableOpacity
-                onPress={() => router.push('/(tabs)/plans' as any)}
+                onPress={() => router.navigate('/(tabs)/plans' as any)}
                 style={[styles.planLinkChip, { backgroundColor: colors.primary }]}
               >
                 <Text variant="caption" color="inverse" style={{ fontWeight: 'bold' }}>
@@ -856,6 +913,21 @@ export default function CalendarScreen() {
           )}
 
         </View>
+      </BottomSheet>
+      {/* ─── CHURCH CALENDAR IMPORT SHEET ─── */}
+      <BottomSheet
+        visible={showImportSheet}
+        onClose={() => setShowImportSheet(false)}
+        title="Import Church Calendar"
+        maxHeight="88%"
+      >
+        {showImportSheet && (
+          <ChurchImportSheet
+            defaultYear={currentYear}
+            onImported={handleChurchCalendarImported}
+            onSynced={() => loadProgressAndPromises()}
+          />
+        )}
       </BottomSheet>
     </SafeAreaView>
   );

@@ -22,7 +22,7 @@ export default function StudiesScreen() {
 
   const handleSelectVerse = (bookNumber: number, chapter: number, verseNumber: number | null) => {
     navigateTo(bookNumber, chapter);
-    openChapterFromOverlay(bookNumber, chapter);
+    openChapterFromOverlay(bookNumber, chapter, verseNumber);
   };
 
   const handleDelete = (id: string) => {

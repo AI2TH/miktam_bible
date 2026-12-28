@@ -12,6 +12,12 @@ interface ChapterViewProps {
   bookmarks: Bookmark[];
   selectedVerseNumber?: number | null;
   selectedVerseNumbers?: number[];
+  /** Subtle target highlight (e.g. Daily Verse or Book->Chapter->Verse jump) without opening the selection bar */
+  highlightedVerseNumber?: number | null;
+  /** Verse to scroll into view when the chapter finishes loading */
+  targetVerseNumber?: number | null;
+  /** Change this value to force scrolling again (e.g. jumping to a verse in the same chapter) */
+  scrollToken?: string | number;
   onVerseTap: (verseNumber: number) => void;
   onVerseLongPress: (verseNumber: number) => void;
   fontSize: number;
@@ -35,6 +41,9 @@ export function ChapterView({
   bookmarks,
   selectedVerseNumber,
   selectedVerseNumbers,
+  highlightedVerseNumber = null,
+  targetVerseNumber = null,
+  scrollToken,
   onVerseTap,
   onVerseLongPress,
   fontSize,
@@ -61,10 +70,42 @@ export function ChapterView({
     return map;
   }, [bookmarks]);
 
-  const listRef = React.useRef<FlatList>(null);
+  const listRef = React.useRef<FlatList<Verse>>(null);
+  const lastScrollKeyRef = React.useRef<string>('');
+  const pendingTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
   React.useEffect(() => {
-    listRef.current?.scrollToOffset({ offset: 0, animated: false });
-  }, [bookTitle, currentChapter]);
+    return () => {
+      if (pendingTimerRef.current) clearTimeout(pendingTimerRef.current);
+    };
+  }, []);
+
+  React.useEffect(() => {
+    const key = `${bookTitle ?? ''}|${currentChapter ?? ''}|${targetVerseNumber ?? ''}|${scrollToken ?? ''}`;
+    if (!targetVerseNumber) {
+      if (lastScrollKeyRef.current !== key) {
+        lastScrollKeyRef.current = key;
+        listRef.current?.scrollToOffset({ offset: 0, animated: false });
+      }
+      return;
+    }
+
+    if (loading || verses.length === 0) return;
+    if (lastScrollKeyRef.current === key) return;
+
+    const targetIndex = verses.findIndex((v) => v.verseNumber === targetVerseNumber);
+    if (targetIndex < 0) return;
+
+    lastScrollKeyRef.current = key;
+    if (pendingTimerRef.current) clearTimeout(pendingTimerRef.current);
+    pendingTimerRef.current = setTimeout(() => {
+      try {
+        listRef.current?.scrollToIndex({ index: targetIndex, animated: true, viewPosition: 0.15 });
+      } catch {
+        // Fallback handled by onScrollToIndexFailed
+      }
+    }, 80);
+  }, [bookTitle, currentChapter, targetVerseNumber, scrollToken, verses, loading]);
 
   return (
     <FlatList
@@ -73,6 +114,18 @@ export function ChapterView({
       keyExtractor={(item) => item.id.toString()}
       contentContainerStyle={{ padding: spacing.base, paddingBottom: spacing['4xl'] }}
       showsVerticalScrollIndicator={false}
+      onScrollToIndexFailed={(info) => {
+        listRef.current?.scrollToOffset({
+          offset: Math.max(0, info.averageItemLength * info.index - 40),
+          animated: false,
+        });
+        if (pendingTimerRef.current) clearTimeout(pendingTimerRef.current);
+        pendingTimerRef.current = setTimeout(() => {
+          if (info.index < verses.length) {
+            listRef.current?.scrollToIndex({ index: info.index, animated: true, viewPosition: 0.15 });
+          }
+        }, 140);
+      }}
       ListEmptyComponent={
         loading ? (
           <View
@@ -185,9 +238,9 @@ export function ChapterView({
       }
       renderItem={({ item }) => {
         const highlightColor = bookmarkMap.get(item.verseNumber);
-        const isSelected = selectedVerseNumbers
-          ? selectedVerseNumbers.includes(item.verseNumber)
-          : selectedVerseNumber === item.verseNumber;
+        const isSelected =
+          (selectedVerseNumbers ? selectedVerseNumbers.includes(item.verseNumber) : selectedVerseNumber === item.verseNumber) ||
+          highlightedVerseNumber === item.verseNumber;
         const secVerse = secondaryVerseMap?.get(item.verseNumber) || null;
 
         return (

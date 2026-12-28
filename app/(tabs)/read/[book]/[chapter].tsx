@@ -12,6 +12,7 @@ import { StrongsPopover } from '../../../../src/components/scripture/StrongsPopo
 import { CrossRefPanel } from '../../../../src/components/scripture/CrossRefPanel';
 import { ParallelView } from '../../../../src/components/scripture/ParallelView';
 import { VersionPicker } from '../../../../src/components/scripture/VersionPicker';
+import { ScripturePickerSheet } from '../../../../src/components/scripture/ScripturePickerSheet';
 import { Button } from '../../../../src/components/ui/Button';
 import { Text } from '../../../../src/components/ui/Text';
 import { Divider } from '../../../../src/components/ui/Divider';
@@ -29,7 +30,6 @@ import { getVersionAbbreviation, formatMultiVerseRef, cleanVerseText } from '../
 import { getAllVersions } from '../../../../src/services/bibleService';
 import { subscribeDownloadProgress } from '../../../../src/services/bibleDownloadService';
 import { hasNonLatinScript } from '../../../../src/utils/romanizer';
-import { goBackOr } from '../../../../src/utils/navigation';
 import type { BibleVersion } from '../../../../src/types/bible';
 import type { Bookmark } from '../../../../src/types/user';
 import { Ionicons } from '@expo/vector-icons';
@@ -37,12 +37,15 @@ import { Ionicons } from '@expo/vector-icons';
 export default function ChapterReaderScreen() {
   const { colors, spacing, borderRadius } = useTheme();
   const navigation = useNavigation();
-  const { book, chapter, from } = useLocalSearchParams<{ book: string; chapter: string; from?: string }>();
-  const parsedBook = parseInt(Array.isArray(book) ? book[0] : (book || '1'));
+  const { book, chapter, verse, from } = useLocalSearchParams<{ book: string; chapter: string; verse?: string; from?: string }>();
+  const parsedBook = parseInt(Array.isArray(book) ? book[0] : (book || '1'), 10);
   const bookNumber = isNaN(parsedBook) ? 1 : Math.max(1, Math.min(66, parsedBook));
   const maxChapters = CHAPTERS_PER_BOOK[bookNumber] || 50;
-  const parsedChapter = parseInt(Array.isArray(chapter) ? chapter[0] : (chapter || '1'));
+  const parsedChapter = parseInt(Array.isArray(chapter) ? chapter[0] : (chapter || '1'), 10);
   const chapterNumber = isNaN(parsedChapter) ? 1 : Math.max(1, Math.min(maxChapters, parsedChapter));
+  const rawVerse = Array.isArray(verse) ? verse[0] : verse;
+  const parsedVerse = rawVerse ? parseInt(rawVerse, 10) : NaN;
+  const routeTargetVerse = !isNaN(parsedVerse) && parsedVerse > 0 ? parsedVerse : null;
 
   // Zustand Store sync
   const {
@@ -91,11 +94,25 @@ export default function ChapterReaderScreen() {
   const [noteContent, setNoteContent] = useState('');
   // Translation the existing note was written in (notes are shared across translations)
   const [noteVersionId, setNoteVersionId] = useState<string | null>(null);
+  const [noteLoading, setNoteLoading] = useState(false);
   
   // Detail sheet states
   const [strongsNumber, setStrongsNumber] = useState<string | null>(null);
   const [versionSheetVisible, setVersionSheetVisible] = useState(false);
   const [dualSheetVisible, setDualSheetVisible] = useState(false);
+  const [pickerSheetVisible, setPickerSheetVisible] = useState(false);
+  const [jumpTarget, setJumpTarget] = useState<{ verse: number | null; token: number }>({
+    verse: routeTargetVerse,
+    token: 0,
+  });
+
+  // Sync target verse when route params change (Daily Verse, Book->Chapter->Verse, Cross-Ref)
+  useEffect(() => {
+    setJumpTarget((prev) => ({
+      verse: routeTargetVerse,
+      token: prev.token + 1,
+    }));
+  }, [bookNumber, chapterNumber, routeTargetVerse]);
 
   const loadVersions = useCallback(async () => {
     try {
@@ -153,22 +170,29 @@ export default function ChapterReaderScreen() {
     });
   };
 
-  const handleVerseLongPress = async (verseNumber: number) => {
+  const loadNoteForVerse = useCallback(async (verseNumber: number) => {
     const reqId = ++noteLookupRef.current;
+    setNoteContent('');
+    setNoteVersionId(null);
+    setNoteLoading(true);
+    try {
+      const existingNote = await getNote(bookNumber, chapterNumber, verseNumber);
+      if (reqId !== noteLookupRef.current) return;
+      setNoteContent(existingNote ? existingNote.content : '');
+      setNoteVersionId(existingNote ? existingNote.versionId : null);
+    } finally {
+      if (reqId === noteLookupRef.current) setNoteLoading(false);
+    }
+  }, [bookNumber, chapterNumber, getNote]);
+
+  const handleVerseLongPress = async (verseNumber: number) => {
     setSelectedVerses((prev) => {
       if (prev.includes(verseNumber)) return prev;
       return [...prev, verseNumber].sort((a, b) => a - b);
     });
     setSelectedVerse(verseNumber);
-    setNoteContent('');
-    setNoteVersionId(null);
     setStudySheetMode('actions');
-
-    // Fetch existing note for this verse, ignoring stale responses
-    const existingNote = await getNote(bookNumber, chapterNumber, verseNumber);
-    if (reqId !== noteLookupRef.current) return;
-    setNoteContent(existingNote ? existingNote.content : '');
-    setNoteVersionId(existingNote ? existingNote.versionId : null);
+    await loadNoteForVerse(verseNumber);
   };
 
   const handleShareSelected = async () => {
@@ -275,10 +299,34 @@ export default function ChapterReaderScreen() {
 
   const handleNavigateFromCrossRef = (b: number, c: number, v: number) => {
     setStudySheetMode('none');
-    setSelectedVerse(v);
+    setSelectedVerses([]);
+    setSelectedVerse(null);
+    if (b === bookNumber && c === chapterNumber) {
+      setJumpTarget((prev) => ({ verse: v, token: prev.token + 1 }));
+      return;
+    }
     router.replace({
       pathname: '/(tabs)/read/[book]/[chapter]',
-      params: { book: b.toString(), chapter: c.toString() },
+      params: { book: b.toString(), chapter: c.toString(), verse: v.toString() },
+    });
+  };
+
+  const handleSelectScriptureLocation = (b: number, c: number, v?: number) => {
+    setPickerSheetVisible(false);
+    setSelectedVerses([]);
+    setSelectedVerse(null);
+    navigateTo(b, c);
+    if (b === bookNumber && c === chapterNumber) {
+      setJumpTarget((prev) => ({ verse: v ?? null, token: prev.token + 1 }));
+      return;
+    }
+    router.replace({
+      pathname: '/(tabs)/read/[book]/[chapter]',
+      params: {
+        book: b.toString(),
+        chapter: c.toString(),
+        ...(v ? { verse: v.toString() } : {}),
+      },
     });
   };
 
@@ -292,7 +340,9 @@ export default function ChapterReaderScreen() {
       router.navigate('/(tabs)/search');
       return;
     }
-    goBackOr({
+    // Always step back to this book's chapter/verse picker inside the Bible tab
+    // instead of popping cross-tab back to Home (e.g. when opened from Daily Verse).
+    router.replace({
       pathname: '/(tabs)/read/[book]',
       params: { book: bookNumber.toString() },
     });
@@ -310,6 +360,8 @@ export default function ChapterReaderScreen() {
         title={titleBookName}
         titleSuffix={String(chapterNumber)}
         titleLines={2}
+        titleDropdown={true}
+        onTitlePress={() => setPickerSheetVisible(true)}
         showBack={true}
         onBack={handleBack}
         showStreak={false}
@@ -396,7 +448,7 @@ export default function ChapterReaderScreen() {
 
             <View style={[styles.fontControlGroup, { borderColor: colors.border, backgroundColor: colors.surface }]}>
               <TouchableOpacity
-                onPress={() => setFontSize(Math.max(12, fontSize - 2))}
+                onPress={() => setFontSize(Math.max(14, fontSize - 2))}
                 accessibilityRole="button"
                 accessibilityLabel="Smaller text"
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 4 }}
@@ -408,7 +460,7 @@ export default function ChapterReaderScreen() {
                 A
               </Text>
               <TouchableOpacity
-                onPress={() => setFontSize(Math.min(32, fontSize + 2))}
+                onPress={() => setFontSize(Math.min(28, fontSize + 2))}
                 accessibilityRole="button"
                 accessibilityLabel="Larger text"
                 hitSlop={{ top: 8, bottom: 8, left: 4, right: 8 }}
@@ -427,6 +479,11 @@ export default function ChapterReaderScreen() {
         bookmarks={chapterBookmarks}
         selectedVerseNumber={selectedVerse}
         selectedVerseNumbers={selectedVerses}
+        highlightedVerseNumber={jumpTarget.verse}
+        targetVerseNumber={jumpTarget.verse}
+        scrollToken={jumpTarget.token}
+        bookTitle={titleBookName}
+        currentChapter={chapterNumber}
         onVerseTap={handleVerseTap}
         onVerseLongPress={handleVerseLongPress}
         fontSize={fontSize}
@@ -437,34 +494,41 @@ export default function ChapterReaderScreen() {
         loading={loading}
         error={chapterError}
         onRetry={reloadChapter}
-        onNextChapter={() => {
-          const maxChap = CHAPTERS_PER_BOOK[bookNumber] || 50;
-          if (chapterNumber < maxChap) {
-            router.replace({
-              pathname: '/(tabs)/read/[book]/[chapter]',
-              params: { book: bookNumber.toString(), chapter: (chapterNumber + 1).toString() },
-            });
-          } else if (bookNumber < 66) {
-            router.replace({
-              pathname: '/(tabs)/read/[book]/[chapter]',
-              params: { book: (bookNumber + 1).toString(), chapter: '1' },
-            });
-          }
-        }}
-        onPrevChapter={() => {
-          if (chapterNumber > 1) {
-            router.replace({
-              pathname: '/(tabs)/read/[book]/[chapter]',
-              params: { book: bookNumber.toString(), chapter: (chapterNumber - 1).toString() },
-            });
-          } else if (bookNumber > 1) {
-            const prevBookChapters = CHAPTERS_PER_BOOK[bookNumber - 1] || 1;
-            router.replace({
-              pathname: '/(tabs)/read/[book]/[chapter]',
-              params: { book: (bookNumber - 1).toString(), chapter: prevBookChapters.toString() },
-            });
-          }
-        }}
+        onNextChapter={
+          bookNumber === 66 && chapterNumber >= maxChapters
+            ? undefined
+            : () => {
+                if (chapterNumber < maxChapters) {
+                  router.replace({
+                    pathname: '/(tabs)/read/[book]/[chapter]',
+                    params: { book: bookNumber.toString(), chapter: (chapterNumber + 1).toString() },
+                  });
+                } else if (bookNumber < 66) {
+                  router.replace({
+                    pathname: '/(tabs)/read/[book]/[chapter]',
+                    params: { book: (bookNumber + 1).toString(), chapter: '1' },
+                  });
+                }
+              }
+        }
+        onPrevChapter={
+          bookNumber === 1 && chapterNumber <= 1
+            ? undefined
+            : () => {
+                if (chapterNumber > 1) {
+                  router.replace({
+                    pathname: '/(tabs)/read/[book]/[chapter]',
+                    params: { book: bookNumber.toString(), chapter: (chapterNumber - 1).toString() },
+                  });
+                } else if (bookNumber > 1) {
+                  const prevBookChapters = CHAPTERS_PER_BOOK[bookNumber - 1] || 1;
+                  router.replace({
+                    pathname: '/(tabs)/read/[book]/[chapter]',
+                    params: { book: (bookNumber - 1).toString(), chapter: prevBookChapters.toString() },
+                  });
+                }
+              }
+        }
       />
 
       {/* Floating Multi-Verse Selection Action Bar */}
@@ -514,7 +578,11 @@ export default function ChapterReaderScreen() {
             {/* Study Button (available when 1 verse selected) */}
             {selectedVerses.length === 1 && (
               <TouchableOpacity
-                onPress={() => setStudySheetMode('actions')}
+                onPress={() => {
+                  setSelectedVerse(selectedVerses[0]);
+                  setStudySheetMode('actions');
+                  loadNoteForVerse(selectedVerses[0]);
+                }}
                 style={[
                   styles.floatingActionBtn,
                   { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
@@ -657,8 +725,9 @@ export default function ChapterReaderScreen() {
                 ]}
               />
               <Button
-                label="Save Note"
+                label={noteLoading ? 'Loading Note...' : 'Save Note'}
                 onPress={handleSaveNote}
+                disabled={noteLoading}
                 variant="primary"
                 style={{ marginTop: spacing.sm }}
               />
@@ -720,6 +789,24 @@ export default function ChapterReaderScreen() {
           onVersionsUpdated={loadVersions}
           onClose={() => setVersionSheetVisible(false)}
         />
+      </BottomSheet>
+
+      {/* Book -> Chapter -> Verse Quick Selector Dropdown */}
+      <BottomSheet
+        visible={pickerSheetVisible}
+        onClose={() => setPickerSheetVisible(false)}
+        title="Go to Scripture"
+        maxHeight="88%"
+        scrollable={false}
+      >
+        {pickerSheetVisible && (
+          <ScripturePickerSheet
+            currentBookNumber={bookNumber}
+            currentChapter={chapterNumber}
+            versionId={currentVersionId || 'kjv'}
+            onSelectLocation={handleSelectScriptureLocation}
+          />
+        )}
       </BottomSheet>
 
       {/* Dual Language Sheet */}

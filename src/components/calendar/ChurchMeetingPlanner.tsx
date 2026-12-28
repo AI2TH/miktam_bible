@@ -56,11 +56,23 @@ export function ChurchMeetingPlanner({
   const [notes, setNotes] = useState('');
   const [reminder, setReminder] = useState(true);
 
+  const resetForm = () => {
+    setTitle('');
+    setTime('10:00 AM');
+    setLocation('Church Sanctuary');
+    setNotes('');
+    setReminder(true);
+  };
+
+  const handleCloseModal = () => {
+    setModalVisible(false);
+    resetForm();
+  };
+
   const handleOpenAdd = (presetTitle?: string) => {
+    resetForm();
     if (presetTitle) {
       setTitle(presetTitle);
-    } else {
-      setTitle('');
     }
     setModalVisible(true);
   };
@@ -75,9 +87,7 @@ export function ChurchMeetingPlanner({
       notes: notes.trim(),
       reminderEnabled: reminder,
     });
-    setModalVisible(false);
-    setTitle('');
-    setNotes('');
+    handleCloseModal();
   };
 
   return (
@@ -196,7 +206,7 @@ export function ChurchMeetingPlanner({
         transparent
         statusBarTranslucent
         animationType="slide"
-        onRequestClose={() => setModalVisible(false)}
+        onRequestClose={handleCloseModal}
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -223,7 +233,7 @@ export function ChurchMeetingPlanner({
           >
             <View style={[styles.modalHeader, { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }]}>
               <Text variant="h2" style={{ flex: 1, marginRight: 8 }}>Schedule Church Meeting</Text>
-              <TouchableOpacity onPress={() => setModalVisible(false)}>
+              <TouchableOpacity onPress={handleCloseModal}>
                 <Ionicons name="close" size={24} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
@@ -372,7 +382,7 @@ export function ChurchMeetingPlanner({
             <View style={[styles.modalActions, { marginTop: 0, padding: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }]}>
               <Button
                 label="Cancel"
-                onPress={() => setModalVisible(false)}
+                onPress={handleCloseModal}
                 variant="outline"
                 style={{ flex: 1 }}
               />

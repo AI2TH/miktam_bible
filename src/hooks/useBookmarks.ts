@@ -1,17 +1,28 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import * as bookmarkService from '../services/bookmarkService';
 import type { Bookmark } from '../types/user';
 import { isDatabaseInitialized } from '../services/database';
+import { createLatestRequest } from '../utils/latestRequest';
 
 export function useBookmarks() {
   const [bookmarks, setBookmarks] = useState<(Bookmark & { bookName: string; text: string })[]>([]);
   const [loading, setLoading] = useState(false);
+  const reqRef = useRef(createLatestRequest());
+
+  useEffect(() => {
+    const req = reqRef.current;
+    return () => {
+      req.cancel();
+    };
+  }, []);
 
   const fetchBookmarks = useCallback(async () => {
+    const id = reqRef.current.begin();
     setLoading(true);
     try {
       let retries = 0;
       while (!isDatabaseInitialized() && retries < 15) {
+        if (!reqRef.current.isLatest(id)) return;
         await new Promise((resolve) => setTimeout(resolve, 300));
         retries++;
       }
@@ -20,11 +31,11 @@ export function useBookmarks() {
         return;
       }
       const data = await bookmarkService.getAllBookmarks();
-      setBookmarks(data);
+      if (reqRef.current.isLatest(id)) setBookmarks(data);
     } catch (e) {
       console.error('[useBookmarks] Failed to fetch bookmarks:', e);
     } finally {
-      setLoading(false);
+      if (reqRef.current.isLatest(id)) setLoading(false);
     }
   }, []);
 

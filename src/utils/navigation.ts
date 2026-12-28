@@ -7,13 +7,17 @@ import { router, type Href } from 'expo-router';
  * back led to a duplicate. Close the overlays first, then navigate inside the
  * existing tabs.
  */
-export function openChapterFromOverlay(bookNumber: number, chapter: number): void {
+export function openChapterFromOverlay(bookNumber: number, chapter: number, verse?: number | null): void {
   if (router.canDismiss()) {
     router.dismissAll();
   }
   router.navigate({
     pathname: '/(tabs)/read/[book]/[chapter]',
-    params: { book: bookNumber.toString(), chapter: chapter.toString() },
+    params: {
+      book: bookNumber.toString(),
+      chapter: chapter.toString(),
+      ...(verse && verse > 0 ? { verse: verse.toString() } : {}),
+    },
   });
 }
 

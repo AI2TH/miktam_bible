@@ -158,7 +158,10 @@ export async function getActiveReadingPlan(): Promise<ReadingPlan | null> {
     );
 
     const completedDaysCount = stats?.completed_count || 0;
-    const progressPercentage = Math.round((completedDaysCount / planRow.duration_days) * 100);
+    const progressPercentage =
+      planRow.duration_days > 0
+        ? Math.min(100, Math.round((completedDaysCount / planRow.duration_days) * 100))
+        : 0;
 
     // "Day X of N" follows the calendar, like getPlanDayNumberForDate(), so it moves
     // on each day even when nothing is completed, and reading ahead does not move it.

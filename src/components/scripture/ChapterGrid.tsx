@@ -5,11 +5,13 @@ import { Text } from '../ui/Text';
 
 interface ChapterGridProps {
   totalChapters: number;
+  selectedChapter?: number | null;
   onSelectChapter: (chapterNumber: number) => void;
 }
 
 export function ChapterGrid({
   totalChapters,
+  selectedChapter = null,
   onSelectChapter,
 }: ChapterGridProps) {
   const { colors, spacing, borderRadius } = useTheme();
@@ -20,26 +22,29 @@ export function ChapterGrid({
   return (
     <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
       <View style={styles.grid}>
-        {chapters.map((ch) => (
-          <TouchableOpacity
-            key={ch}
-            onPress={() => onSelectChapter(ch)}
-            activeOpacity={0.8}
-            style={[
-              styles.chapterItem,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                borderRadius: borderRadius.sm,
-                padding: spacing.md,
-              },
-            ]}
-          >
-            <Text variant="h3" color="primary" style={styles.text}>
-              {ch}
-            </Text>
-          </TouchableOpacity>
-        ))}
+        {chapters.map((ch) => {
+          const isSelected = selectedChapter === ch;
+          return (
+            <TouchableOpacity
+              key={ch}
+              onPress={() => onSelectChapter(ch)}
+              activeOpacity={0.8}
+              style={[
+                styles.chapterItem,
+                {
+                  backgroundColor: isSelected ? colors.primary : colors.surface,
+                  borderColor: isSelected ? colors.primary : colors.border,
+                  borderRadius: borderRadius.sm,
+                  padding: spacing.md,
+                },
+              ]}
+            >
+              <Text variant="h3" color={isSelected ? 'inverse' : 'primary'} style={styles.text}>
+                {ch}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
       </View>
     </ScrollView>
   );

@@ -29,7 +29,7 @@ export default function StrongsDetailScreen() {
 
   const handleSelectVerse = (bookNumber: number, chapter: number, verseNumber: number) => {
     navigateTo(bookNumber, chapter);
-    openChapterFromOverlay(bookNumber, chapter);
+    openChapterFromOverlay(bookNumber, chapter, verseNumber);
   };
 
   return (

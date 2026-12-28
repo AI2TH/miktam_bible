@@ -74,7 +74,7 @@ export async function getAllBookmarks(): Promise<(Bookmark & { bookName: string;
     `SELECT b.*, 
             COALESCE(
               v.text,
-              (SELECT text FROM verses WHERE version_id = 'kjv' AND book_number = b.book_number AND chapter = b.chapter AND verse_number = b.verse_number LIMIT 1),
+              (SELECT text FROM verses WHERE LOWER(version_id) = 'kjv' AND book_number = b.book_number AND chapter = b.chapter AND verse_number = b.verse_number LIMIT 1),
               ''
             ) AS verse_text
      FROM bookmarks b

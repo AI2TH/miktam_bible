@@ -1,4 +1,4 @@
-import { getDatabase } from './database';
+import { getDatabase, runWriteTransaction } from './database';
 import { generateUUID } from '../utils/uuid';
 import { cleanVerseText } from '../utils/bibleUtils';
 import type { Verse } from '../types/bible';
@@ -98,22 +98,20 @@ export async function savePromiseVerse(
   verseNumber: number,
   source: string = 'user'
 ): Promise<void> {
-  const db = getDatabase();
   const id = generateUUID();
   const normVersion = (versionId || 'kjv').toLowerCase().trim();
   try {
-    // 1. Delete existing promise verse for this type and target date to prevent duplicates
-    await db.runAsync(
-      `DELETE FROM verse_calendar WHERE calendar_type = ? AND target_date = ?`,
-      [calendarType, targetDate]
-    );
-
-    // 2. Insert new promise verse
-    await db.runAsync(
-      `INSERT INTO verse_calendar (id, source, version_id, book_number, chapter, verse_number, calendar_type, target_date)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, source, normVersion, bookNumber, chapter, verseNumber, calendarType, targetDate]
-    );
+    await runWriteTransaction(async (db) => {
+      await db.runAsync(
+        `DELETE FROM verse_calendar WHERE calendar_type = ? AND target_date = ?`,
+        [calendarType, targetDate]
+      );
+      await db.runAsync(
+        `INSERT INTO verse_calendar (id, source, version_id, book_number, chapter, verse_number, calendar_type, target_date)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, source, normVersion, bookNumber, chapter, verseNumber, calendarType, targetDate]
+      );
+    });
 
     console.log(`[calendarService] Promise verse (${calendarType}) successfully saved for ${targetDate}`);
   } catch (error) {

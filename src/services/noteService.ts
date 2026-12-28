@@ -42,7 +42,7 @@ export async function addNote(
   // notes_fts is kept in sync by the notes_ai/notes_au/notes_ad triggers (schema.ts).
   // Writing to it here as well corrupts the external-content FTS index.
 
-  return { id, versionId, bookNumber, chapter, verseNumber, content, createdAt: now, updatedAt: now, isSynced: false };
+  return { id, versionId: normVersion, bookNumber, chapter, verseNumber, content, createdAt: now, updatedAt: now, isSynced: false };
 }
 
 /** Update an existing note */

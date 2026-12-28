@@ -21,6 +21,7 @@ export default function ConcordanceSearchScreen() {
   React.useEffect(() => {
     const timer = setTimeout(() => {
       if (query.trim()) {
+        setActiveTab('all');
         searchStrongs(query.trim());
       } else {
         clearSearch();

@@ -84,8 +84,8 @@ export function ParallelView({
   const [items, setItems] = useState<ParallelItem[]>([]);
 
   useEffect(() => {
+    let active = true;
     async function loadParallelVerses() {
-      // Initialize items as loading
       const initialItems = downloadedVersions.map((v) => ({
         version: v,
         verse: null,
@@ -104,12 +104,17 @@ export function ParallelView({
           }
         })
       );
-      setItems(fetchedItems);
+      if (active) setItems(fetchedItems);
     }
 
     if (downloadedVersions.length > 0) {
       loadParallelVerses();
+    } else {
+      setItems([]);
     }
+    return () => {
+      active = false;
+    };
   }, [bookNumber, chapter, verseNumber, downloadedVersions]);
 
   if (downloadedVersions.length === 0) {

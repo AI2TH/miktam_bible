@@ -115,7 +115,7 @@ export default function SearchScreen() {
     clear();
   };
 
-  const handleSelectVerse = (bookNumber: number, chapter: number, resultVersionId: string) => {
+  const handleSelectVerse = (bookNumber: number, chapter: number, resultVersionId: string, verseNumber?: number) => {
     cancelPendingSearch();
     if (resultVersionId && resultVersionId.toLowerCase() !== (currentVersionId || '').toLowerCase()) {
       skipNextAutoSearchRef.current = true;
@@ -124,7 +124,12 @@ export default function SearchScreen() {
     navigateTo(bookNumber, chapter);
     router.push({
       pathname: '/(tabs)/read/[book]/[chapter]',
-      params: { book: bookNumber.toString(), chapter: chapter.toString(), from: 'search' },
+      params: {
+        book: bookNumber.toString(),
+        chapter: chapter.toString(),
+        ...(verseNumber && verseNumber > 0 ? { verse: verseNumber.toString() } : {}),
+        from: 'search',
+      },
     });
   };
 
@@ -262,6 +267,8 @@ export default function SearchScreen() {
               color="primary"
               style={{ fontWeight: 'bold', textDecorationLine: 'underline' }}
               onPress={() => {
+                cancelPendingSearch();
+                skipNextAutoSearchRef.current = true;
                 setQuery(correctedQuery);
                 search(correctedQuery, searchVersionId);
               }}
@@ -325,7 +332,7 @@ export default function SearchScreen() {
               text={item.verse.text}
               snippet={item.snippet}
               versionLabel={getVersionAbbreviation(item.verse.versionId)}
-              onPress={() => handleSelectVerse(item.verse.bookNumber, item.verse.chapter, item.verse.versionId)}
+              onPress={() => handleSelectVerse(item.verse.bookNumber, item.verse.chapter, item.verse.versionId, item.verse.verseNumber)}
             />
           )}
         />

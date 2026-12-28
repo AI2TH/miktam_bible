@@ -47,6 +47,7 @@ export function useConcordance() {
   const loadOriginalWords = useCallback(async (bookNumber: number, chapter: number, verseNumber: number) => {
     const req = requests.current.words;
     const id = req.begin();
+    setOriginalWords([]);
     setLoadingWords(true);
     try {
       if (!(await waitForDatabase())) {
@@ -65,6 +66,7 @@ export function useConcordance() {
   const lookupStrongs = useCallback(async (strongsNumber: string) => {
     const req = requests.current.entry;
     const id = req.begin();
+    setStrongsEntry(null);
     setLoadingEntry(true);
     try {
       if (!(await waitForDatabase())) {
@@ -85,6 +87,7 @@ export function useConcordance() {
   const loadVersesWithStrongs = useCallback(async (strongsNumber: string, versionId: string = 'kjv') => {
     const req = requests.current.verses;
     const id = req.begin();
+    setVersesWithStrongs([]);
     setLoadingVerses(true);
     try {
       if (!(await waitForDatabase())) {

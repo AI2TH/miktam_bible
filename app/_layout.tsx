@@ -7,6 +7,7 @@ import { LogBox, View, Image, StyleSheet, ActivityIndicator, Text } from 'react-
 import { initDatabase } from '../src/services/database';
 import { initSafeStorage } from '../src/utils/storage';
 import { initNotificationChannels, syncReadingPlanNotification } from '../src/services/notificationService';
+import { syncSubscribedChurchCalendars } from '../src/services/churchCalendarSyncService';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { useTheme } from '../src/theme';
 import { ErrorBoundary } from '../src/components/shared/ErrorBoundary';
@@ -38,6 +39,8 @@ export default function RootLayout() {
         initNotificationChannels().catch(() => {});
         // Reminders are pre-scheduled a few days ahead; top the window up on every launch
         syncReadingPlanNotification().catch(() => {});
+        // Quietly keep subscribed church calendars (Google Sheets tabs) up to date when online
+        syncSubscribedChurchCalendars().catch(() => {});
         console.log('[RootLayout] Database and storage initialization complete');
         setDbInitialized(true);
       } catch (e: any) {

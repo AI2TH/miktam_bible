@@ -25,7 +25,7 @@ export default function BookmarksScreen() {
 
   const handleSelectVerse = (bookNumber: number, chapter: number, verseNumber: number) => {
     navigateTo(bookNumber, chapter);
-    openChapterFromOverlay(bookNumber, chapter);
+    openChapterFromOverlay(bookNumber, chapter, verseNumber);
   };
 
   const handleDelete = (item: any) => {

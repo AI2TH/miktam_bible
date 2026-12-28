@@ -106,7 +106,11 @@ export default function HomeScreen() {
     navigateTo(votd.book, votd.chapter);
     router.push({
       pathname: '/(tabs)/read/[book]/[chapter]',
-      params: { book: votd.book.toString(), chapter: votd.chapter.toString() }
+      params: {
+        book: votd.book.toString(),
+        chapter: votd.chapter.toString(),
+        verse: votd.verse.toString(),
+      },
     });
   };
 

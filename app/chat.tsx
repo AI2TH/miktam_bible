@@ -37,13 +37,19 @@ export default function ChatDisabledScreen() {
         <View style={styles.actions}>
           <Button
             label="Search Scripture"
-            onPress={() => router.replace('/(tabs)/search')}
+            onPress={() => {
+              if (router.canDismiss()) router.dismissAll();
+              router.navigate('/(tabs)/search');
+            }}
             variant="primary"
             icon={<Ionicons name="search-outline" size={18} color="white" />}
           />
           <Button
             label="Open Concordance"
-            onPress={() => router.replace('/concordance/search')}
+            onPress={() => {
+              if (router.canDismiss()) router.dismissAll();
+              router.push('/concordance/search');
+            }}
             variant="outline"
             icon={<Ionicons name="library-outline" size={18} color={colors.primary} />}
           />

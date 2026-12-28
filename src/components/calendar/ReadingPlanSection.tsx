@@ -574,10 +574,26 @@ export function ReadingPlanSection({
     setScheduleExplorerVisible(true);
   };
 
+  const clampCustomDays = (raw: string) => {
+    const n = parseInt(raw, 10);
+    if (!Number.isFinite(n) || n < 1) return 30;
+    return Math.min(1095, n);
+  };
+
+  const closeSelectorModal = () => {
+    setSelectorVisible(false);
+    setReminderTime(null);
+    setReminderEnabled(false);
+    setReminderRepeatHours(null);
+    setCustomTitle('My Bible Plan');
+    setCustomDaysStr('90');
+    setCustomScope('whole');
+  };
+
   const handleStart = async () => {
     let customConfig;
     if (selectedPlanType === 'custom') {
-      const parsedDays = parseInt(customDaysStr, 10) || 30;
+      const parsedDays = clampCustomDays(customDaysStr);
       customConfig = {
         title: customTitle.trim() || 'Custom Reading Planner',
         durationDays: parsedDays,
@@ -591,10 +607,7 @@ export function ReadingPlanSection({
       customConfig,
       reminderEnabled && reminderTime ? reminderRepeatHours : null
     );
-    setSelectorVisible(false);
-    setReminderTime(null);
-    setReminderEnabled(false);
-    setReminderRepeatHours(null);
+    closeSelectorModal();
   };
 
   /** Saving a picked time turns the reminder on */
@@ -627,7 +640,7 @@ export function ReadingPlanSection({
   const previewSchedule = getSchedulePreview(
     selectedPlanType,
     5,
-    selectedPlanType === 'custom' ? parseInt(customDaysStr, 10) || 30 : undefined,
+    selectedPlanType === 'custom' ? clampCustomDays(customDaysStr) : undefined,
     selectedPlanType === 'custom' ? customScope : undefined
   );
 
@@ -1002,7 +1015,7 @@ export function ReadingPlanSection({
         transparent
         statusBarTranslucent
         animationType="slide"
-        onRequestClose={() => setSelectorVisible(false)}
+        onRequestClose={closeSelectorModal}
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -1030,7 +1043,7 @@ export function ReadingPlanSection({
                 Configure Reading Planner
               </Text>
               <TouchableOpacity
-                onPress={() => setSelectorVisible(false)}
+                onPress={closeSelectorModal}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <Ionicons name="close" size={24} color={colors.textSecondary} />
@@ -1207,7 +1220,7 @@ export function ReadingPlanSection({
             >
               <Button
                 label="Cancel"
-                onPress={() => setSelectorVisible(false)}
+                onPress={closeSelectorModal}
                 variant="outline"
                 style={{ flex: 1 }}
               />
