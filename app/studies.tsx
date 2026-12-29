@@ -10,6 +10,7 @@ import {
   Modal,
   KeyboardAvoidingView,
   Platform,
+  Share,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../src/theme';
@@ -214,6 +215,19 @@ export default function StudiesScreen() {
                   </View>
 
                   <View style={styles.footerActions}>
+                    <TouchableOpacity
+                      onPress={() => {
+                        Share.share({
+                          message: `${refText} (${getVersionAbbreviation(verId)})\n\n${item.content}`,
+                        }).catch(() => {});
+                      }}
+                      style={styles.actionBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Share note for ${refText}`}
+                    >
+                      <Ionicons name="share-social-outline" size={16} color={colors.primary} />
+                    </TouchableOpacity>
+
                     <TouchableOpacity
                       onPress={() => setEditingNote({ id: item.id, refText, content: item.content })}
                       style={styles.actionBtn}

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import Constants from 'expo-constants';
-import { View, StyleSheet, ScrollView, TouchableOpacity, Image, Modal, useWindowDimensions } from 'react-native';
+import { View, StyleSheet, ScrollView, TouchableOpacity, Image, Modal, Share, Alert, useWindowDimensions } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useNavigation } from 'expo-router';
 import { useTheme } from '../../src/theme';
@@ -186,14 +186,31 @@ export default function HomeScreen() {
             "{votd.text}"
           </Text>
           <View style={styles.votdFooter}>
-            <Text variant="bodySmall" color="primary" style={{ fontWeight: 'bold' }}>
+            <Text variant="bodySmall" color="primary" style={{ fontWeight: 'bold', flex: 1 }}>
               — {formatScriptureRef({ bookNumber: votd.book, chapter: votd.chapter, verseNumber: votd.verse }, currentVersionId)}
             </Text>
-            <TouchableOpacity onPress={handleReadVotd}>
-              <Text variant="caption" color="secondary" style={styles.readContextText}>
-                Read Context →
-              </Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <TouchableOpacity
+                onPress={() => {
+                  const ref = formatScriptureRef({ bookNumber: votd.book, chapter: votd.chapter, verseNumber: votd.verse }, currentVersionId);
+                  Share.share({ message: `"${votd.text}"\n— ${ref}` }).catch(() => {});
+                }}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel="Share Verse of the Day"
+              >
+                <Ionicons name="share-social-outline" size={18} color={colors.primary} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleReadVotd}
+                accessibilityRole="button"
+                accessibilityLabel="Read chapter context for Verse of the Day"
+              >
+                <Text variant="caption" color="secondary" style={styles.readContextText}>
+                  Read Context →
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
           {/* Daily verse notification: off until the user picks a time */}

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, StyleSheet, FlatList, TouchableOpacity, Alert, ActivityIndicator, ScrollView } from 'react-native';
+import { View, StyleSheet, FlatList, TouchableOpacity, Alert, ActivityIndicator, ScrollView, Share } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../src/theme';
 import { HIGHLIGHT_COLORS } from '../src/theme/colors';
@@ -187,14 +187,29 @@ export default function BookmarksScreen() {
                     style={[{ borderLeftColor: item.highlightColor, borderLeftWidth: 4 }]}
                   />
                 </View>
-                <TouchableOpacity
-                  onPress={() => handleDelete(item)}
-                  style={[styles.deleteBtn, { backgroundColor: colors.surfaceElevated }]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Delete highlight for verse ${item.verseNumber}`}
-                >
-                  <Ionicons name="trash-outline" size={18} color={colors.error} />
-                </TouchableOpacity>
+                <View style={{ gap: 6, marginLeft: 8 }}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      const bName = getBookName(item.bookNumber, item.versionId || currentVersionId);
+                      Share.share({
+                        message: `"${item.text}"\n— ${bName} ${item.chapter}:${item.verseNumber} (${verLabel}) [${catLabel}]`,
+                      }).catch(() => {});
+                    }}
+                    style={[styles.deleteBtn, { backgroundColor: colors.surfaceElevated, marginLeft: 0 }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Share highlight for verse ${item.verseNumber}`}
+                  >
+                    <Ionicons name="share-social-outline" size={18} color={colors.primary} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => handleDelete(item)}
+                    style={[styles.deleteBtn, { backgroundColor: colors.surfaceElevated, marginLeft: 0 }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete highlight for verse ${item.verseNumber}`}
+                  >
+                    <Ionicons name="trash-outline" size={18} color={colors.error} />
+                  </TouchableOpacity>
+                </View>
               </View>
             );
           }}

@@ -359,6 +359,38 @@ export async function importChurchCalendar(pack: ValidatedChurchCalendar): Promi
   return { promisesSaved, eventsAdded, eventsSkipped, todosAdded, todosSkipped };
 }
 
+/** Re-schedule reminders for upcoming events within the next 14 days (capped at 15). */
+export async function resyncUpcomingEventReminders(): Promise<number> {
+  if (Platform.OS === 'web') return 0;
+  try {
+    const { status } = await Notifications.getPermissionsAsync();
+    if (status !== 'granted') return 0;
+    const db = getDatabase();
+    const today = new Date();
+    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const cutoff = new Date(today.getTime() + IMPORTED_REMINDER_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+    const cutoffStr = `${cutoff.getFullYear()}-${String(cutoff.getMonth() + 1).padStart(2, '0')}-${String(cutoff.getDate()).padStart(2, '0')}`;
+
+    const rows = await db.getAllAsync<any>(
+      `SELECT id, date, event_time, title, location
+       FROM calendar_events
+       WHERE reminder_enabled = 1 AND date >= ? AND date <= ?
+       ORDER BY date ASC, event_time ASC
+       LIMIT ?`,
+      [todayStr, cutoffStr, MAX_IMPORTED_REMINDERS]
+    );
+    let scheduled = 0;
+    for (const r of rows) {
+      await scheduleEventReminder(r.id, r.date, r.event_time || undefined, r.title, r.location || undefined).catch(() => {});
+      scheduled++;
+    }
+    return scheduled;
+  } catch (e) {
+    console.warn('[calendarPlannerService] Failed to resync event reminders:', e);
+    return 0;
+  }
+}
+
 /** Schedule a notification for an event */
 function eventReminderId(eventId: string): string {
   return `event_${eventId}`;

@@ -30,9 +30,11 @@ import {
   getTodosForDate,
   addTodo,
   toggleTodo,
+  updateTodo,
   deleteTodo,
   getEventsForDate,
   addEvent,
+  updateEvent,
   deleteEvent,
   getCalendarBadgeDates,
   CalendarTodo,
@@ -231,6 +233,11 @@ export default function CalendarScreen() {
     await loadPlannerData(selectedDate);
   }, 'Could not update the to-do.');
 
+  const handleUpdateTodo = guarded('Calendar', async (id: string, title: string) => {
+    await updateTodo(id, title);
+    await loadPlannerData(selectedDate);
+  }, 'Could not update the to-do.');
+
   const handleDeleteTodo = guarded('Calendar', async (id: string) => {
     await deleteTodo(id);
     await loadPlannerData(selectedDate);
@@ -240,6 +247,11 @@ export default function CalendarScreen() {
     await addEvent(event);
     await loadPlannerData(selectedDate);
   }, 'Could not save the event.');
+
+  const handleUpdateEvent = guarded('Calendar', async (id: string, patch: Partial<Omit<CalendarEvent, 'id' | 'createdAt'>>) => {
+    await updateEvent(id, patch);
+    await loadPlannerData(selectedDate);
+  }, 'Could not update the event.');
 
   const handleDeleteEvent = guarded('Calendar', async (id: string) => {
     await deleteEvent(id);
@@ -734,6 +746,7 @@ export default function CalendarScreen() {
             todos={todos}
             onAddTodo={handleAddTodo}
             onToggleTodo={handleToggleTodo}
+            onUpdateTodo={handleUpdateTodo}
             onDeleteTodo={handleDeleteTodo}
           />
 
@@ -743,6 +756,7 @@ export default function CalendarScreen() {
             formattedDate={format(parseISO(selectedDate), 'MMMM d')}
             events={events}
             onAddEvent={handleAddEvent}
+            onUpdateEvent={handleUpdateEvent}
             onDeleteEvent={handleDeleteEvent}
           />
         </View>

@@ -19,7 +19,7 @@ interface VerseTextProps {
   showRomanized?: boolean;
 }
 
-export function VerseText({
+export const VerseText = React.memo(function VerseText({
   verse,
   highlightColor = null,
   isSelected = false,
@@ -196,7 +196,7 @@ export function VerseText({
       })()}
     </TouchableOpacity>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {

@@ -13,6 +13,7 @@ interface DailyTodoListProps {
   todos: CalendarTodo[];
   onAddTodo: (title: string) => Promise<void>;
   onToggleTodo: (id: string, completed: boolean) => Promise<void>;
+  onUpdateTodo?: (id: string, title: string) => Promise<void>;
   onDeleteTodo: (id: string) => Promise<void>;
 }
 
@@ -31,11 +32,14 @@ export function DailyTodoList({
   todos,
   onAddTodo,
   onToggleTodo,
+  onUpdateTodo,
   onDeleteTodo,
 }: DailyTodoListProps) {
   const { colors, spacing, borderRadius } = useTheme();
   const [newTitle, setNewTitle] = useState('');
   const [isAdding, setIsAdding] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState('');
 
   const handleAdd = async (titleToAdd?: string) => {
     const text = (titleToAdd || newTitle).trim();
@@ -134,32 +138,87 @@ export function DailyTodoList({
             </TouchableOpacity>
 
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View
-                style={[
-                  styles.statusBadge,
-                  item.isCompleted
-                    ? { backgroundColor: '#4E9F3D20', borderColor: '#4E9F3D' }
-                    : { backgroundColor: '#E5A93C20', borderColor: '#E5A93C' },
-                ]}
-              >
-                <Text
-                  variant="caption"
-                  style={{
-                    color: item.isCompleted ? '#4E9F3D' : '#E5A93C',
-                    fontWeight: 'bold',
-                    fontSize: 10,
-                  }}
-                >
-                  {item.isCompleted ? 'Done ✓' : 'Pending ⏳'}
-                </Text>
-              </View>
+              {onUpdateTodo && editingId === item.id ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <TextInput
+                    value={editingText}
+                    onChangeText={setEditingText}
+                    style={[
+                      styles.input,
+                      {
+                        minWidth: 110,
+                        paddingVertical: 4,
+                        backgroundColor: colors.background,
+                        borderColor: colors.primary,
+                        color: colors.textPrimary,
+                      },
+                    ]}
+                    autoFocus
+                    returnKeyType="done"
+                    onSubmitEditing={async () => {
+                      const trimmed = editingText.trim();
+                      if (trimmed) await onUpdateTodo(item.id, trimmed);
+                      setEditingId(null);
+                    }}
+                  />
+                  <TouchableOpacity
+                    onPress={async () => {
+                      const trimmed = editingText.trim();
+                      if (trimmed) await onUpdateTodo(item.id, trimmed);
+                      setEditingId(null);
+                    }}
+                    accessibilityLabel="Save edited task"
+                  >
+                    <Ionicons name="checkmark" size={18} color={colors.primary} />
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => setEditingId(null)} accessibilityLabel="Cancel edit">
+                    <Ionicons name="close" size={18} color={colors.textTertiary} />
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <>
+                  <View
+                    style={[
+                      styles.statusBadge,
+                      item.isCompleted
+                        ? { backgroundColor: '#4E9F3D20', borderColor: '#4E9F3D' }
+                        : { backgroundColor: '#E5A93C20', borderColor: '#E5A93C' },
+                    ]}
+                  >
+                    <Text
+                      variant="caption"
+                      style={{
+                        color: item.isCompleted ? '#4E9F3D' : '#E5A93C',
+                        fontWeight: 'bold',
+                        fontSize: 10,
+                      }}
+                    >
+                      {item.isCompleted ? 'Done ✓' : 'Pending ⏳'}
+                    </Text>
+                  </View>
 
-              <TouchableOpacity
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                onPress={() => onDeleteTodo(item.id)}
-              >
-                <Ionicons name="trash-outline" size={17} color={colors.textTertiary} />
-              </TouchableOpacity>
+                  {onUpdateTodo && (
+                    <TouchableOpacity
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                      accessibilityLabel={`Edit ${item.title}`}
+                      onPress={() => {
+                        setEditingId(item.id);
+                        setEditingText(item.title);
+                      }}
+                    >
+                      <Ionicons name="create-outline" size={17} color={colors.primary} />
+                    </TouchableOpacity>
+                  )}
+
+                  <TouchableOpacity
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    accessibilityLabel={`Delete ${item.title}`}
+                    onPress={() => onDeleteTodo(item.id)}
+                  >
+                    <Ionicons name="trash-outline" size={17} color={colors.textTertiary} />
+                  </TouchableOpacity>
+                </>
+              )}
             </View>
           </View>
         ))}

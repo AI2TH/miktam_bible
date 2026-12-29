@@ -25,6 +25,7 @@ interface ChurchMeetingPlannerProps {
   formattedDate: string;
   events: CalendarEvent[];
   onAddEvent: (event: Omit<CalendarEvent, 'id' | 'createdAt'>) => Promise<void>;
+  onUpdateEvent?: (id: string, patch: Partial<Omit<CalendarEvent, 'id' | 'createdAt'>>) => Promise<void>;
   onDeleteEvent: (id: string) => Promise<void>;
 }
 
@@ -42,6 +43,7 @@ export function ChurchMeetingPlanner({
   formattedDate,
   events,
   onAddEvent,
+  onUpdateEvent,
   onDeleteEvent,
 }: ChurchMeetingPlannerProps) {
   const { colors, spacing, borderRadius } = useTheme();
@@ -51,6 +53,7 @@ export function ChurchMeetingPlanner({
 
   // Modal form state
   const [modalVisible, setModalVisible] = useState(false);
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [time, setTime] = useState('10:00 AM');
   const [location, setLocation] = useState('Church Sanctuary');
@@ -58,6 +61,7 @@ export function ChurchMeetingPlanner({
   const [reminder, setReminder] = useState(true);
 
   const resetForm = () => {
+    setEditingEventId(null);
     setTitle('');
     setTime('10:00 AM');
     setLocation('Church Sanctuary');
@@ -78,16 +82,40 @@ export function ChurchMeetingPlanner({
     setModalVisible(true);
   };
 
+  const handleOpenEdit = (ev: CalendarEvent) => {
+    setEditingEventId(ev.id);
+    setTitle(ev.title);
+    setTime(ev.eventTime || '10:00 AM');
+    setLocation(ev.location || '');
+    setNotes(ev.notes || '');
+    setReminder(ev.reminderEnabled);
+    setModalVisible(true);
+  };
+
   const handleSave = async () => {
-    if (!title.trim()) return;
-    await onAddEvent({
-      date,
-      title: title.trim(),
-      eventTime: time.trim(),
-      location: location.trim(),
-      notes: notes.trim(),
-      reminderEnabled: reminder,
-    });
+    if (!title.trim()) {
+      Alert.alert('Missing Title', 'Please enter a meeting or event title.');
+      return;
+    }
+    if (editingEventId && onUpdateEvent) {
+      await onUpdateEvent(editingEventId, {
+        date,
+        title: title.trim(),
+        eventTime: time.trim(),
+        location: location.trim(),
+        notes: notes.trim(),
+        reminderEnabled: reminder,
+      });
+    } else {
+      await onAddEvent({
+        date,
+        title: title.trim(),
+        eventTime: time.trim(),
+        location: location.trim(),
+        notes: notes.trim(),
+        reminderEnabled: reminder,
+      });
+    }
     handleCloseModal();
   };
 
@@ -180,19 +208,31 @@ export function ChurchMeetingPlanner({
                   )}
                 </View>
 
-                <TouchableOpacity
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Delete ${event.title}`}
-                  onPress={() =>
-                    Alert.alert('Delete Meeting', `Remove "${event.title}" from your calendar?`, [
-                      { text: 'Cancel', style: 'cancel' },
-                      { text: 'Delete', style: 'destructive', onPress: () => onDeleteEvent(event.id) },
-                    ])
-                  }
-                >
-                  <Ionicons name="trash-outline" size={18} color={colors.textTertiary} />
-                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  {onUpdateEvent && (
+                    <TouchableOpacity
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Edit ${event.title}`}
+                      onPress={() => handleOpenEdit(event)}
+                    >
+                      <Ionicons name="create-outline" size={18} color={colors.primary} />
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete ${event.title}`}
+                    onPress={() =>
+                      Alert.alert('Delete Meeting', `Remove "${event.title}" from your calendar?`, [
+                        { text: 'Cancel', style: 'cancel' },
+                        { text: 'Delete', style: 'destructive', onPress: () => onDeleteEvent(event.id) },
+                      ])
+                    }
+                  >
+                    <Ionicons name="trash-outline" size={18} color={colors.textTertiary} />
+                  </TouchableOpacity>
+                </View>
               </View>
 
               {event.reminderEnabled && (

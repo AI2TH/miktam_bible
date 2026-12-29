@@ -25,6 +25,12 @@ import { getAllNotes } from '../src/services/noteService';
 import { getAllBookmarks } from '../src/services/bookmarkService';
 import { getDatabase, isDatabaseInitialized } from '../src/services/database';
 import { getChurchCalendarSubscriptions } from '../src/services/churchCalendarSyncService';
+import {
+  requestNotificationPermissions,
+  scheduleDailyVotdNotification,
+  syncReadingPlanNotification,
+} from '../src/services/notificationService';
+import { resyncUpcomingEventReminders } from '../src/services/calendarPlannerService';
 import { formatTo12Hour } from '../src/components/calendar/ReadingPlanSection';
 import { guarded } from '../src/utils/reportError';
 
@@ -218,6 +224,54 @@ export default function SettingsScreen() {
               onPress={() => router.navigate('/(tabs)' as any)}
             />
           </View>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+            <Button
+              label="Test Notification"
+              variant="outline"
+              style={{ flex: 1 }}
+              onPress={guarded('Settings', async () => {
+                const granted = await requestNotificationPermissions();
+                if (!granted) {
+                  setNotifStatus('denied');
+                  Alert.alert('Notifications Blocked', 'Enable notifications for Miktam Bible in System Settings.');
+                  return;
+                }
+                setNotifStatus('granted');
+                await Notifications.scheduleNotificationAsync({
+                  content: {
+                    title: 'Miktam Bible',
+                    body: 'Notifications are working! Your reminders will arrive here.',
+                    sound: true,
+                    data: { type: 'plan_reading' },
+                  },
+                  trigger: null,
+                });
+              }, 'Could not send test notification.')}
+            />
+            <Button
+              label="Resync All"
+              variant="secondary"
+              style={{ flex: 1 }}
+              onPress={guarded('Settings', async () => {
+                const granted = await requestNotificationPermissions();
+                if (!granted) {
+                  setNotifStatus('denied');
+                  Alert.alert('Notifications Blocked', 'Enable notifications in System Settings first.');
+                  return;
+                }
+                setNotifStatus('granted');
+                await Promise.all([
+                  scheduleDailyVotdNotification(currentVersionId, dailyVerseTime),
+                  syncReadingPlanNotification(),
+                  resyncUpcomingEventReminders(),
+                ]);
+                Alert.alert('Reminders Synced', 'Daily Verse, Reading Plan, and upcoming church meeting reminders have been refreshed.');
+              }, 'Could not resync reminders.')}
+            />
+          </View>
+          <Text variant="caption" color="textTertiary" style={{ marginTop: 4 }}>
+            Tip: On phones with aggressive battery saving (Xiaomi, Oppo, Vivo, Realme), set Battery to &quot;Unrestricted&quot; so reminders arrive on time.
+          </Text>
         </Card>
 
         {/* Data & Storage */}

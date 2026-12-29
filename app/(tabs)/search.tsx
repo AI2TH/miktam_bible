@@ -348,6 +348,8 @@ export default function SearchScreen() {
         <FlatList
           data={results}
           keyExtractor={(item) => `${item.verse.versionId}:${item.verse.bookNumber}:${item.verse.chapter}:${item.verse.verseNumber}:${item.verse.id}`}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ padding: spacing.base, gap: spacing.md, paddingBottom: spacing['2xl'] }}
           onEndReached={hasMore ? loadMore : undefined}
           onEndReachedThreshold={0.5}

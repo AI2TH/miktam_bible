@@ -61,6 +61,17 @@ if (Platform.OS === 'android') {
   initNotificationChannels().catch((e) => console.warn('[Notifications] Channel setup error:', e));
 }
 
+/** Check notification permission status without popping a system prompt. */
+export async function hasNotificationPermission(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  try {
+    const { status } = await Notifications.getPermissionsAsync();
+    return status === 'granted';
+  } catch {
+    return false;
+  }
+}
+
 /** Request notification permissions from the user */
 export async function requestNotificationPermissions(): Promise<boolean> {
   if (Platform.OS === 'web') return false;
@@ -111,8 +122,8 @@ async function scheduleDailyVotdNow(versionId: string | undefined, time: string 
       return;
     }
 
-    const hasPermission = await requestNotificationPermissions();
-    if (!hasPermission) return;
+    // Check silently here — prompting happens explicitly when users enable a reminder in UI
+    if (!(await hasNotificationPermission())) return;
 
     const normVer = (versionId || 'kjv').toLowerCase().trim();
     const plannedIds = new Set(planned.map((p) => p.id));
@@ -223,10 +234,11 @@ async function syncReadingPlanNotificationNow(planId?: string): Promise<void> {
 
     // Reminders stay off until the user picks a time; there is no default
     const reminderOn = !!plan && plan.reminder_enabled === 1 && !!parseReminderTime(plan.reminder_time);
-    if (!reminderOn || !(await requestNotificationPermissions())) {
+    if (!reminderOn) {
       for (const n of scheduled) await Notifications.cancelScheduledNotificationAsync(n.id);
       return;
     }
+    if (!(await hasNotificationPermission())) return;
 
     // 2. Every day of the plan with its chapter progress
     const rows = await db.getAllAsync<any>(PLAN_DAYS_WITH_PROGRESS_SQL, [plan.id]);

@@ -4,10 +4,11 @@ import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Notifications from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
-import { LogBox, View, Image, StyleSheet, ActivityIndicator, Text } from 'react-native';
+import { LogBox, View, Image, StyleSheet, ActivityIndicator, Text, AppState } from 'react-native';
 import { initDatabase } from '../src/services/database';
 import { initSafeStorage } from '../src/utils/storage';
-import { initNotificationChannels, syncReadingPlanNotification } from '../src/services/notificationService';
+import { initNotificationChannels, syncReadingPlanNotification, scheduleDailyVotdNotification } from '../src/services/notificationService';
+import { resyncUpcomingEventReminders } from '../src/services/calendarPlannerService';
 import { syncSubscribedChurchCalendars } from '../src/services/churchCalendarSyncService';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { useHighlightLabelsStore } from '../src/stores/highlightLabelsStore';
@@ -44,8 +45,11 @@ export default function RootLayout() {
         useReaderStore.getState().hydrateReaderState().catch(() => {});
         await initDatabase();
         initNotificationChannels().catch(() => {});
-        // Reminders are pre-scheduled a few days ahead; top the window up on every launch
+        // Reminders are pre-scheduled a few days ahead; top them up on every launch
         syncReadingPlanNotification().catch(() => {});
+        const { preferredVersion, dailyVerseTime } = useSettingsStore.getState();
+        scheduleDailyVotdNotification(preferredVersion, dailyVerseTime).catch(() => {});
+        resyncUpcomingEventReminders().catch(() => {});
         // Quietly keep subscribed church calendars (Google Sheets tabs) up to date when online
         syncSubscribedChurchCalendars().catch(() => {});
         console.log('[RootLayout] Database and storage initialization complete');
@@ -91,7 +95,19 @@ export default function RootLayout() {
       .catch(() => {});
 
     const sub = Notifications.addNotificationResponseReceivedListener(handleNotificationResponse);
-    return () => sub.remove();
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        syncReadingPlanNotification().catch(() => {});
+        const { preferredVersion, dailyVerseTime } = useSettingsStore.getState();
+        scheduleDailyVotdNotification(preferredVersion, dailyVerseTime).catch(() => {});
+        resyncUpcomingEventReminders().catch(() => {});
+        syncSubscribedChurchCalendars().catch(() => {});
+      }
+    });
+    return () => {
+      sub.remove();
+      appStateSub.remove();
+    };
   }, [dbInitialized, initError]);
 
   useEffect(() => {

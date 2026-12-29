@@ -569,6 +569,8 @@ export default function ChapterReaderScreen() {
             {/* Share Button */}
             <TouchableOpacity
               onPress={handleShareSelected}
+              accessibilityRole="button"
+              accessibilityLabel="Share selected verses"
               style={[styles.floatingActionBtn, { backgroundColor: colors.primary }]}
             >
               <Ionicons name="share-social" size={16} color={colors.textInverse} />
@@ -580,6 +582,8 @@ export default function ChapterReaderScreen() {
             {/* Highlight Button */}
             <TouchableOpacity
               onPress={() => setHighlightSheetVisible(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Highlight selected verses"
               style={[
                 styles.floatingActionBtn,
                 { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
@@ -596,6 +600,8 @@ export default function ChapterReaderScreen() {
                   setStudySheetMode('actions');
                   loadNoteForVerse(selectedVerses[0]);
                 }}
+                accessibilityRole="button"
+                accessibilityLabel="Open verse study sheet"
                 style={[
                   styles.floatingActionBtn,
                   { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
@@ -608,6 +614,8 @@ export default function ChapterReaderScreen() {
             {/* Close / Deselect */}
             <TouchableOpacity
               onPress={handleClearSelection}
+              accessibilityRole="button"
+              accessibilityLabel="Clear verse selection"
               style={[styles.floatingCloseBtn, { backgroundColor: colors.surface }]}
             >
               <Ionicons name="close" size={18} color={colors.textTertiary} />
@@ -976,6 +984,16 @@ export default function ChapterReaderScreen() {
                 );
               })
             )}
+            <Button
+              label="Browse & Download More Translations"
+              variant="outline"
+              onPress={() => {
+                setDualSheetVisible(false);
+                setVersionSheetVisible(true);
+              }}
+              style={{ marginTop: spacing.sm }}
+              icon={<Ionicons name="cloud-download-outline" size={18} color={colors.primary} />}
+            />
           </View>
         </View>
       </BottomSheet>

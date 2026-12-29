@@ -63,6 +63,13 @@ const SYNONYMS: Record<string, string[]> = {
   'god': ['god', 'lord', 'jehovah', 'father']
 };
 
+function buildSnippet(cleanText: string, maxLen = 170): string {
+  if (cleanText.length <= maxLen) return cleanText;
+  const cut = cleanText.slice(0, maxLen);
+  const lastSpace = cut.lastIndexOf(' ');
+  return `${(lastSpace > 80 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
+
 function toSearchResult(r: any, fallbackVersion: string): SearchResult {
   const cleanText = cleanVerseText(r.text);
   const resVer = (r.version_id || fallbackVersion || 'kjv').toLowerCase();
@@ -77,7 +84,7 @@ function toSearchResult(r: any, fallbackVersion: string): SearchResult {
     },
     bookName: getBookName(r.book_number, resVer) || BOOK_NAMES[r.book_number] || `Book ${r.book_number}`,
     score: Math.abs(r.rank || 0),
-    snippet: cleanText.substring(0, 150),
+    snippet: buildSnippet(cleanText),
     source: 'fts' as const,
   };
 }
