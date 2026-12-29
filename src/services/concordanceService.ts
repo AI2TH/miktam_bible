@@ -129,31 +129,48 @@ export async function searchStrongs(query: string): Promise<StrongsEntry[]> {
     }
   }
 
-  // Case 3: Regular text FTS match in definitions + KJV translations UNION
+  // Case 3: Regular text FTS match in definitions + KJV translations UNION (with safe LIKE fallback)
   const cleanQuery = query.replace(/['\"*]/g, '').trim();
   if (!cleanQuery) return [];
 
-  const likePattern = `%"${cleanQuery.toLowerCase()}"%`;
+  const escapedQuery = cleanQuery.toLowerCase().replace(/[\\%_]/g, '\\$&');
+  const likePattern = `%"${escapedQuery}"%`;
   const ftsMatch = `"${cleanQuery}"*`;
-  const rows = await db.getAllAsync<any>(
-    `SELECT sd.*, 1 as is_kjv_match, 0 as fts_rank
-     FROM strongs_dictionary sd
-     WHERE sd.kjv_translations LIKE ?
+  let rows: any[];
+  try {
+    rows = await db.getAllAsync<any>(
+      `SELECT sd.*, 1 as is_kjv_match, 0 as fts_rank
+       FROM strongs_dictionary sd
+       WHERE LOWER(sd.kjv_translations) LIKE ? ESCAPE '\\'
 
-     UNION ALL
+       UNION ALL
 
-     SELECT sd.*, 0 as is_kjv_match, f.rank as fts_rank
-     FROM strongs_fts f
-     JOIN strongs_dictionary sd ON sd.rowid = f.rowid
-     WHERE f.strongs_fts MATCH ?
-       AND sd.rowid NOT IN (
-         SELECT rowid FROM strongs_dictionary WHERE kjv_translations LIKE ?
-       )
+       SELECT sd.*, 0 as is_kjv_match, f.rank as fts_rank
+       FROM strongs_fts f
+       JOIN strongs_dictionary sd ON sd.rowid = f.rowid
+       WHERE f.strongs_fts MATCH ?
+         AND sd.rowid NOT IN (
+           SELECT rowid FROM strongs_dictionary WHERE LOWER(kjv_translations) LIKE ? ESCAPE '\\'
+         )
 
-     ORDER BY is_kjv_match DESC, fts_rank
-     LIMIT 500`,
-    [likePattern, ftsMatch, likePattern]
-  );
+       ORDER BY is_kjv_match DESC, fts_rank
+       LIMIT 500`,
+      [likePattern, ftsMatch, likePattern]
+    );
+  } catch {
+    const looseLike = `%${escapedQuery}%`;
+    rows = await db.getAllAsync<any>(
+      `SELECT sd.*, CASE WHEN LOWER(sd.kjv_translations) LIKE ? ESCAPE '\\' THEN 1 ELSE 0 END as is_kjv_match
+       FROM strongs_dictionary sd
+       WHERE LOWER(sd.kjv_translations) LIKE ? ESCAPE '\\'
+          OR LOWER(sd.definition) LIKE ? ESCAPE '\\'
+          OR LOWER(sd.short_definition) LIKE ? ESCAPE '\\'
+          OR LOWER(sd.transliteration) LIKE ? ESCAPE '\\'
+       ORDER BY is_kjv_match DESC, sd.usage_count DESC
+       LIMIT 500`,
+      [likePattern, likePattern, looseLike, looseLike, looseLike]
+    );
+  }
 
   return rows.map((r: any) => ({
     strongsNumber: r.strongs_number,
@@ -177,19 +194,35 @@ export async function getVersesByStrongs(
   versionId: string = 'kjv'
 ): Promise<{ bookNumber: number; chapter: number; verseNumber: number; text: string; bookName: string }[]> {
   const normVersion = (versionId || 'kjv').toLowerCase().trim();
+  const normStrongs = strongsNumber.trim().toUpperCase();
   const db = getDatabase();
-  const rows = await db.getAllAsync<any>(
+  let rows = await db.getAllAsync<any>(
     `SELECT DISTINCT ow.book_number, ow.chapter, ow.verse_number, v.text
      FROM original_words ow
      JOIN verses v ON v.book_number = ow.book_number
        AND v.chapter = ow.chapter
        AND v.verse_number = ow.verse_number
        AND LOWER(v.version_id) = ?
-     WHERE ow.strongs_number = ?
+     WHERE UPPER(ow.strongs_number) = ?
      ORDER BY ow.book_number, ow.chapter, ow.verse_number
      LIMIT 300`,
-    [normVersion, strongsNumber]
+    [normVersion, normStrongs]
   );
+  // Fallback to KJV when the active translation is partial (e.g., NT-only looking up an OT Hebrew word)
+  if (rows.length === 0 && normVersion !== 'kjv') {
+    rows = await db.getAllAsync<any>(
+      `SELECT DISTINCT ow.book_number, ow.chapter, ow.verse_number, v.text
+       FROM original_words ow
+       JOIN verses v ON v.book_number = ow.book_number
+         AND v.chapter = ow.chapter
+         AND v.verse_number = ow.verse_number
+         AND LOWER(v.version_id) = 'kjv'
+       WHERE UPPER(ow.strongs_number) = ?
+       ORDER BY ow.book_number, ow.chapter, ow.verse_number
+       LIMIT 300`,
+      [normStrongs]
+    );
+  }
   return rows.map(r => ({
     bookNumber: r.book_number,
     chapter: r.chapter,
@@ -214,7 +247,9 @@ export async function getCrossReferences(
   const normVersion = (versionId || 'kjv').toLowerCase().trim();
   const db = getDatabase();
   const rows = await db.getAllAsync<any>(
-    `SELECT cr.*, COALESCE(v.text, v_kjv.text, '') as target_text
+    `SELECT cr.*, COALESCE(v.text, v_kjv.text, '') as target_text,
+       CASE WHEN v.text IS NOT NULL THEN v.version_id
+            WHEN v_kjv.text IS NOT NULL THEN v_kjv.version_id END AS target_version_id
      FROM cross_references cr
      LEFT JOIN verses v ON v.book_number = cr.target_book
        AND v.chapter = cr.target_chapter
@@ -231,7 +266,7 @@ export async function getCrossReferences(
   );
 
   return rows.map(r => {
-    const targetBookName = getBookName(r.target_book, normVersion) || BOOK_NAMES[r.target_book] || '';
+    const targetBookName = getBookName(r.target_book, r.target_version_id ?? normVersion) || BOOK_NAMES[r.target_book] || '';
     const targetLabel = r.target_verse_end
       ? `${targetBookName} ${r.target_chapter}:${r.target_verse_start}-${r.target_verse_end}`
       : `${targetBookName} ${r.target_chapter}:${r.target_verse_start}`;
@@ -250,6 +285,7 @@ export async function getCrossReferences(
       confidence: r.confidence,
       votes: r.votes,
       targetText: cleanVerseText(r.target_text || ''),
+      targetVersionId: r.target_version_id,
       targetBookName,
       targetLabel,
     };

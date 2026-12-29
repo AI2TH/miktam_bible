@@ -1,4 +1,7 @@
 import { create } from 'zustand';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+const READER_STATE_KEY = 'reader_state_v1';
 
 export const CHAPTERS_PER_BOOK: Record<number, number> = {
   1: 50, 2: 40, 3: 27, 4: 36, 5: 34, 6: 24, 7: 21, 8: 4, 9: 31, 10: 24,
@@ -49,6 +52,25 @@ interface ReaderState {
   swapLanguages: () => void;
   setStreak: (streak: number) => void;
   refreshStreak: () => Promise<number>;
+  hydrateReaderState: () => Promise<void>;
+}
+
+function persistReaderState(state: Pick<
+  ReaderState,
+  'currentVersionId' | 'currentBookNumber' | 'currentChapter' | 'fontSize' | 'dualLanguageEnabled' | 'secondaryVersionId' | 'showRomanized'
+>) {
+  AsyncStorage.setItem(
+    READER_STATE_KEY,
+    JSON.stringify({
+      currentVersionId: state.currentVersionId,
+      currentBookNumber: state.currentBookNumber,
+      currentChapter: state.currentChapter,
+      fontSize: state.fontSize,
+      dualLanguageEnabled: state.dualLanguageEnabled,
+      secondaryVersionId: state.secondaryVersionId,
+      showRomanized: state.showRomanized,
+    })
+  ).catch(() => {});
 }
 
 export const useReaderStore = create<ReaderState>((set, get) => ({
@@ -82,13 +104,55 @@ export const useReaderStore = create<ReaderState>((set, get) => ({
     }
   },
 
-  setVersion: (versionId) => set({ currentVersionId: (versionId || 'kjv').toLowerCase().trim() }),
+  hydrateReaderState: async () => {
+    try {
+      const raw = await AsyncStorage.getItem(READER_STATE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return;
+      const patch: Partial<ReaderState> = {};
+      if (typeof parsed.currentVersionId === 'string' && parsed.currentVersionId.trim()) {
+        patch.currentVersionId = parsed.currentVersionId.toLowerCase().trim();
+      }
+      if (typeof parsed.currentBookNumber === 'number' && parsed.currentBookNumber >= 1 && parsed.currentBookNumber <= 66) {
+        patch.currentBookNumber = Math.floor(parsed.currentBookNumber);
+      }
+      if (typeof parsed.currentChapter === 'number' && parsed.currentChapter >= 1) {
+        const bNum = patch.currentBookNumber ?? get().currentBookNumber;
+        const maxCh = CHAPTERS_PER_BOOK[bNum] || 150;
+        patch.currentChapter = Math.min(maxCh, Math.floor(parsed.currentChapter));
+      }
+      if (typeof parsed.fontSize === 'number' && Number.isFinite(parsed.fontSize)) {
+        patch.fontSize = Math.max(14, Math.min(28, Math.round(parsed.fontSize)));
+      }
+      if (typeof parsed.dualLanguageEnabled === 'boolean') {
+        patch.dualLanguageEnabled = parsed.dualLanguageEnabled;
+      }
+      if (typeof parsed.secondaryVersionId === 'string' && parsed.secondaryVersionId.trim()) {
+        patch.secondaryVersionId = parsed.secondaryVersionId.toLowerCase().trim();
+      }
+      if (typeof parsed.showRomanized === 'boolean') {
+        patch.showRomanized = parsed.showRomanized;
+      }
+      if (Object.keys(patch).length > 0) set(patch);
+    } catch {
+      // Ignore corrupt saved reader state
+    }
+  },
 
-  navigateTo: (bookNumber, chapter) => set({
-    currentBookNumber: bookNumber,
-    currentChapter: chapter,
-    selectedVerseNumber: null,
-  }),
+  setVersion: (versionId) => {
+    set({ currentVersionId: (versionId || 'kjv').toLowerCase().trim() });
+    persistReaderState(get());
+  },
+
+  navigateTo: (bookNumber, chapter) => {
+    set({
+      currentBookNumber: bookNumber,
+      currentChapter: chapter,
+      selectedVerseNumber: null,
+    });
+    persistReaderState(get());
+  },
 
   nextChapter: () => {
     const { currentBookNumber, currentChapter } = get();
@@ -104,6 +168,7 @@ export const useReaderStore = create<ReaderState>((set, get) => ({
         selectedVerseNumber: null,
       });
     }
+    persistReaderState(get());
   },
 
   prevChapter: () => {
@@ -121,34 +186,53 @@ export const useReaderStore = create<ReaderState>((set, get) => ({
         selectedVerseNumber: null,
       });
     }
+    persistReaderState(get());
   },
 
   selectVerse: (verseNumber) => set({ selectedVerseNumber: verseNumber }),
-  setFontSize: (size) => set({ fontSize: Math.max(14, Math.min(28, size)) }),
+  setFontSize: (size) => {
+    set({ fontSize: Math.max(14, Math.min(28, size)) });
+    persistReaderState(get());
+  },
   toggleInterlinear: () => set(s => ({ showInterlinear: !s.showInterlinear })),
   toggleCrossRefs: () => set(s => ({ showCrossRefs: !s.showCrossRefs })),
   toggleParallelView: (versionId) => set(s => ({
     showParallelView: !s.showParallelView,
     parallelVersionId: versionId || s.parallelVersionId,
   })),
-  setDualLanguageEnabled: (enabled) => set({ dualLanguageEnabled: enabled }),
-  setSecondaryVersion: (versionId) => set({ secondaryVersionId: versionId ? versionId.toLowerCase().trim() : null }),
-  toggleRomanized: () => set((s) => ({ showRomanized: !s.showRomanized })),
-  toggleDualLanguage: (versionId) => set((s) => {
-    const nextEnabled = !s.dualLanguageEnabled;
-    const defaultSecondary = (s.currentVersionId === 'kjv' ? 'kan' : 'kjv');
-    return {
-      dualLanguageEnabled: nextEnabled,
-      secondaryVersionId: versionId ? versionId.toLowerCase().trim() : (s.secondaryVersionId || defaultSecondary),
-    };
-  }),
-  swapLanguages: () => set((s) => {
-    if (!s.secondaryVersionId) return s;
-    const oldPrimary = s.currentVersionId;
-    const oldSecondary = s.secondaryVersionId;
-    return {
-      currentVersionId: oldSecondary,
-      secondaryVersionId: oldPrimary,
-    };
-  }),
+  setDualLanguageEnabled: (enabled) => {
+    set({ dualLanguageEnabled: enabled });
+    persistReaderState(get());
+  },
+  setSecondaryVersion: (versionId) => {
+    set({ secondaryVersionId: versionId ? versionId.toLowerCase().trim() : null });
+    persistReaderState(get());
+  },
+  toggleRomanized: () => {
+    set((s) => ({ showRomanized: !s.showRomanized }));
+    persistReaderState(get());
+  },
+  toggleDualLanguage: (versionId) => {
+    set((s) => {
+      const nextEnabled = !s.dualLanguageEnabled;
+      const defaultSecondary = (s.currentVersionId === 'kjv' ? 'kan' : 'kjv');
+      return {
+        dualLanguageEnabled: nextEnabled,
+        secondaryVersionId: versionId ? versionId.toLowerCase().trim() : (s.secondaryVersionId || defaultSecondary),
+      };
+    });
+    persistReaderState(get());
+  },
+  swapLanguages: () => {
+    set((s) => {
+      if (!s.secondaryVersionId) return s;
+      const oldPrimary = s.currentVersionId;
+      const oldSecondary = s.secondaryVersionId;
+      return {
+        currentVersionId: oldSecondary,
+        secondaryVersionId: oldPrimary,
+      };
+    });
+    persistReaderState(get());
+  },
 }));

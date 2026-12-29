@@ -129,11 +129,8 @@ export function useRecorder() {
     } catch (err) {
       console.error('[useRecorder] Background transcription failed:', err);
       try {
-        await recordingService.updateRecordingTranscript(
-          recordId,
-          err instanceof Error ? err.message : 'Transcription failed',
-          'failed'
-        );
+        // Don't overwrite transcript content with raw technical error messages
+        await recordingService.updateRecordingTranscript(recordId, '', 'failed');
       } catch (updateErr) {
         console.error('[useRecorder] Failed to save transcription failure:', updateErr);
       }

@@ -38,9 +38,9 @@ export async function initNotificationChannels(): Promise<void> {
 
     await Notifications.setNotificationChannelAsync('daily_votd', {
       name: 'Verse of the Day',
-      description: 'One verse a day, at 12:00 AM or the time you choose',
-      importance: Notifications.AndroidImportance.HIGH,
-      vibrationPattern: [0, 250, 250, 250],
+      description: 'One verse a day, at 8:00 AM or the time you choose',
+      importance: Notifications.AndroidImportance.DEFAULT,
+      vibrationPattern: [0, 200],
       lightColor: '#C9A55C',
     });
 

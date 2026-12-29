@@ -21,11 +21,11 @@ export const FALLBACK_SEED = 'miktam';
 export const DAILY_VERSE_PREFIX = 'miktam_votd_';
 
 /**
- * The daily verse notification is on by default at 12:00 AM for everyone,
+ * The daily verse notification is on by default at 8:00 AM for everyone,
  * new installs and existing users alike. A time the user picks, or turning it
  * off, is kept.
  */
-export const DEFAULT_DAILY_VERSE_TIME = '00:00';
+export const DEFAULT_DAILY_VERSE_TIME = '08:00';
 
 /** Stored setting value for "the user turned the daily verse notification off" */
 export const DAILY_VERSE_OFF = 'off';

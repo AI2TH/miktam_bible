@@ -59,9 +59,9 @@ export const darkColors: ThemeColors = {
   secondaryMuted: 'rgba(123,140,222,0.15)',
 
   // Text
-  textPrimary: '#E8E6E3',        // Warm white
-  textSecondary: '#8A8A9A',      // Muted gray
-  textTertiary: '#5A5A6A',       // Very muted
+  textPrimary: '#F0EEEA',        // Crisp warm white (high contrast)
+  textSecondary: '#A8A8B8',      // Improved muted gray (>= 5.5:1 on surface)
+  textTertiary: '#858599',       // AA-passing tertiary gray (>= 4.5:1 on background)
   textInverse: '#0F0F14',        // Dark text on light backgrounds
 
   // Scripture-specific
@@ -89,7 +89,7 @@ export const darkColors: ThemeColors = {
   // Tab bar
   tabBarBackground: '#0F0F14',
   tabBarActive: '#C9A55C',
-  tabBarInactive: '#5A5A6A',
+  tabBarInactive: '#858599',
 };
 
 export const lightColors: ThemeColors = {
@@ -98,24 +98,24 @@ export const lightColors: ThemeColors = {
   surfaceElevated: '#FFFFFF',
   surfaceMuted: '#F0EDE8',
 
-  primary: '#8B6F3A',
-  primaryMuted: 'rgba(139,111,58,0.1)',
+  primary: '#7A5E2C',
+  primaryMuted: 'rgba(122,94,44,0.12)',
   secondary: '#4A5899',
   secondaryMuted: 'rgba(74,88,153,0.1)',
 
-  textPrimary: '#2C2C2C',
-  textSecondary: '#6B6B7B',
-  textTertiary: '#9B9BAB',
+  textPrimary: '#242429',
+  textSecondary: '#545464',
+  textTertiary: '#696979',
   textInverse: '#FFFFFF',
 
   verseNumber: '#8B6F3A',
   scriptureText: '#2C2C2C',
   jesusWords: '#C0392B',
 
-  success: '#27AE60',
-  warning: '#F39C12',
-  error: '#E74C3C',
-  info: '#3498DB',
+  success: '#1E7E46',
+  warning: '#9A6300',
+  error: '#B92C20',
+  info: '#1D6FA5',
 
   highlightGold: '#FFD700',
   highlightBlue: '#5B9BD5',

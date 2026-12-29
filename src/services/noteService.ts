@@ -123,20 +123,31 @@ export async function getAllNotes(): Promise<(Note & { bookName: string })[]> {
   }));
 }
 
-/** Search within notes content using FTS5 */
+/** Search within notes content using FTS5 with safe LIKE fallback */
 export async function searchNotes(query: string): Promise<(Note & { bookName: string })[]> {
   const cleanQuery = query.replace(/['\"*]/g, '').trim();
   if (!cleanQuery) return [];
 
   const db = getDatabase();
-  const ftsQuery = `"${cleanQuery}"*`;
-  const rows = await db.getAllAsync<any>(
-    `SELECT n.* FROM notes_fts
-     JOIN notes n ON n.rowid = notes_fts.rowid
-     WHERE notes_fts MATCH ?
-     ORDER BY n.updated_at DESC`,
-    [ftsQuery]
-  );
+  let rows: any[];
+  try {
+    const ftsQuery = `"${cleanQuery}"*`;
+    rows = await db.getAllAsync<any>(
+      `SELECT n.* FROM notes_fts
+       JOIN notes n ON n.rowid = notes_fts.rowid
+       WHERE notes_fts MATCH ?
+       ORDER BY n.updated_at DESC`,
+      [ftsQuery]
+    );
+  } catch {
+    const escaped = cleanQuery.toLowerCase().replace(/[\\%_]/g, '\\$&');
+    rows = await db.getAllAsync<any>(
+      `SELECT * FROM notes
+       WHERE LOWER(content) LIKE ? ESCAPE '\\'
+       ORDER BY updated_at DESC`,
+      [`%${escaped}%`]
+    );
+  }
   return rows.map(r => ({
     id: r.id,
     versionId: r.version_id,

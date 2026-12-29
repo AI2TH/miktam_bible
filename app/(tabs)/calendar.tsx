@@ -17,7 +17,7 @@ import { BottomSheet } from '../../src/components/ui/BottomSheet';
 import { Card } from '../../src/components/ui/Card';
 import { Button } from '../../src/components/ui/Button';
 import { Text } from '../../src/components/ui/Text';
-import { startOfMonth, endOfMonth, format, parseISO } from 'date-fns';
+import { startOfMonth, endOfMonth, format, parseISO, addMonths, subMonths } from 'date-fns';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useNavigation } from 'expo-router';
 import { isDatabaseInitialized } from '../../src/services/database';
@@ -76,6 +76,9 @@ export default function CalendarScreen() {
 
   // Planner & Reading Plan State
   const todayStr = format(new Date(), 'yyyy-MM-dd');
+  const [visibleMonth, setVisibleMonth] = useState<Date>(() => startOfMonth(new Date()));
+  const visibleMonthRef = useRef(visibleMonth);
+  visibleMonthRef.current = visibleMonth;
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   // The focus listener outlives renders; it reads the current date from this ref
   const selectedDateRef = useRef(selectedDate);
@@ -90,17 +93,16 @@ export default function CalendarScreen() {
   const [todayReading, setTodayReading] = useState<ReadingPlanDay | null>(null);
   const [dateReading, setDateReading] = useState<ReadingPlanDay | null>(null);
 
-  const currentYear = format(new Date(), 'yyyy');
-  const currentMonthStr = format(new Date(), 'yyyy-MM');
+  const currentYear = format(visibleMonth, 'yyyy');
+  const currentMonthStr = format(visibleMonth, 'yyyy-MM');
 
-  const loadPlannerData = async (targetDate: string) => {
+  const loadPlannerData = async (targetDate: string, monthDate: Date = visibleMonthRef.current) => {
     const requestId = ++plannerRequestRef.current;
     const isLatest = () => requestId === plannerRequestRef.current;
     try {
       if (!isDatabaseInitialized()) return;
-      const today = new Date();
-      const start = format(startOfMonth(today), 'yyyy-MM-dd');
-      const end = format(endOfMonth(today), 'yyyy-MM-dd');
+      const start = format(startOfMonth(monthDate), 'yyyy-MM-dd');
+      const end = format(endOfMonth(monthDate), 'yyyy-MM-dd');
       const [dayTodos, dayEvents, dReading, badgeDates] = await Promise.all([
         getTodosForDate(targetDate),
         getEventsForDate(targetDate),
@@ -162,22 +164,24 @@ export default function CalendarScreen() {
       const currentStats = await getReadingStats();
       if (isActive()) setStats(currentStats);
 
-      const today = new Date();
-      const start = format(startOfMonth(today), 'yyyy-MM-dd');
-      const end = format(endOfMonth(today), 'yyyy-MM-dd');
+      const monthDate = visibleMonthRef.current;
+      const start = format(startOfMonth(monthDate), 'yyyy-MM-dd');
+      const end = format(endOfMonth(monthDate), 'yyyy-MM-dd');
       const dates = await getReadDatesInRange(start, end);
       if (isActive()) setReadDates(dates);
 
-      // Load Promise Verses
-      const yrPromise = await getPromiseVerse('yearly', currentYear, currentVersionId);
+      // Load Promise Verses for the viewed year / month
+      const viewedYear = format(monthDate, 'yyyy');
+      const viewedMonthStr = format(monthDate, 'yyyy-MM');
+      const yrPromise = await getPromiseVerse('yearly', viewedYear, currentVersionId);
       if (isActive()) setYearlyPromise(yrPromise);
 
-      const mthPromise = await getPromiseVerse('monthly', currentMonthStr, currentVersionId);
+      const mthPromise = await getPromiseVerse('monthly', viewedMonthStr, currentVersionId);
       if (isActive()) setMonthlyPromise(mthPromise);
 
       // Load Planner & Plan data
       if (isActive()) {
-        await loadPlannerData(selectedDateRef.current);
+        await loadPlannerData(selectedDateRef.current, monthDate);
         await loadPlanData(isActive);
       }
     } catch (e) {
@@ -190,14 +194,6 @@ export default function CalendarScreen() {
   useEffect(() => {
     const signal = { cancelled: false };
     loadProgressAndPromises(signal);
-    // Automatically pull newly added events/verses from subscribed church sheets when online
-    syncSubscribedChurchCalendars()
-      .then((res) => {
-        if (!signal.cancelled && (res.eventsAdded > 0 || res.todosAdded > 0 || res.promisesSaved > 0)) {
-          loadProgressAndPromises(signal);
-        }
-      })
-      .catch(() => {});
     const unsubscribe = navigation.addListener('focus', () => {
       loadProgressAndPromises(signal);
     });
@@ -205,11 +201,25 @@ export default function CalendarScreen() {
       signal.cancelled = true;
       unsubscribe();
     };
-  }, [currentVersionId, navigation]);
+  }, [currentVersionId, navigation, visibleMonth]);
 
   useEffect(() => {
-    loadPlannerData(selectedDate);
-  }, [selectedDate]);
+    const signal = { cancelled: false };
+    syncSubscribedChurchCalendars()
+      .then((res) => {
+        if (!signal.cancelled && (res.eventsAdded > 0 || res.todosAdded > 0 || res.promisesSaved > 0)) {
+          loadProgressAndPromises(signal);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      signal.cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    loadPlannerData(selectedDate, visibleMonth);
+  }, [selectedDate, visibleMonth]);
 
   const handleAddTodo = guarded('Calendar', async (title: string) => {
     await addTodo(selectedDate, title);
@@ -392,6 +402,7 @@ export default function CalendarScreen() {
               loadProgressAndPromises();
             } catch (err) {
               console.error('[Calendar] Failed to delete promise:', err);
+              Alert.alert('Error', 'Could not remove this promise verse.');
             }
           }
         }
@@ -513,7 +524,7 @@ export default function CalendarScreen() {
           <View style={styles.promiseHeader}>
             <View style={[styles.silverBadge, { backgroundColor: colors.surfaceMuted }]}>
               <Text variant="caption" color="textSecondary" style={{ fontWeight: 'bold' }}>
-                PROMISE OF THE MONTH ({format(new Date(), 'MMMM')})
+                PROMISE OF THE MONTH ({format(visibleMonth, 'MMMM yyyy')})
               </Text>
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -565,6 +576,14 @@ export default function CalendarScreen() {
           onSelectDate={setSelectedDate}
           todoDates={todoDates}
           eventDates={eventDates}
+          visibleMonth={visibleMonth}
+          onPrevMonth={() => setVisibleMonth((prev) => startOfMonth(subMonths(prev, 1)))}
+          onNextMonth={() => setVisibleMonth((prev) => startOfMonth(addMonths(prev, 1)))}
+          onGoToToday={() => {
+            const now = new Date();
+            setVisibleMonth(startOfMonth(now));
+            setSelectedDate(format(now, 'yyyy-MM-dd'));
+          }}
         />
 
         {/* ─── 3. SPIRITUAL PLANNER & SCHEDULE ─── */}

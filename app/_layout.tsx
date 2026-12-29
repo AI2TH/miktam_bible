@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Stack } from 'expo-router';
+import { Stack, router } from 'expo-router';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
+import * as Notifications from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
 import { LogBox, View, Image, StyleSheet, ActivityIndicator, Text } from 'react-native';
 import { initDatabase } from '../src/services/database';
@@ -9,10 +10,14 @@ import { initSafeStorage } from '../src/utils/storage';
 import { initNotificationChannels, syncReadingPlanNotification } from '../src/services/notificationService';
 import { syncSubscribedChurchCalendars } from '../src/services/churchCalendarSyncService';
 import { useSettingsStore } from '../src/stores/settingsStore';
+import { useHighlightLabelsStore } from '../src/stores/highlightLabelsStore';
+import { useReaderStore } from '../src/stores/readerStore';
 import { useTheme } from '../src/theme';
 import { ErrorBoundary } from '../src/components/shared/ErrorBoundary';
 
-LogBox.ignoreAllLogs();
+if (!__DEV__) {
+  LogBox.ignoreAllLogs();
+}
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
@@ -35,6 +40,8 @@ export default function RootLayout() {
       try {
         await initSafeStorage();
         useSettingsStore.getState().hydrate();
+        useHighlightLabelsStore.getState().hydrate().catch(() => {});
+        useReaderStore.getState().hydrateReaderState().catch(() => {});
         await initDatabase();
         initNotificationChannels().catch(() => {});
         // Reminders are pre-scheduled a few days ahead; top the window up on every launch
@@ -51,6 +58,41 @@ export default function RootLayout() {
     }
     init();
   }, []);
+
+  useEffect(() => {
+    if (!dbInitialized || initError) return;
+
+    const handleNotificationResponse = (response: Notifications.NotificationResponse | null) => {
+      if (!response) return;
+      const data = response.notification.request.content.data as Record<string, any> | undefined;
+      if (!data?.type) return;
+      try {
+        if (data.type === 'votd' && data.book && data.chapter) {
+          router.push({
+            pathname: '/(tabs)/read/[book]/[chapter]',
+            params: {
+              book: String(data.book),
+              chapter: String(data.chapter),
+              ...(data.verse ? { verse: String(data.verse) } : {}),
+            },
+          });
+        } else if (data.type === 'plan_reading') {
+          router.navigate('/(tabs)/plans' as any);
+        } else if (data.type === 'event') {
+          router.navigate('/(tabs)/calendar' as any);
+        }
+      } catch (e) {
+        console.warn('[RootLayout] Notification navigation failed:', e);
+      }
+    };
+
+    Notifications.getLastNotificationResponseAsync()
+      .then(handleNotificationResponse)
+      .catch(() => {});
+
+    const sub = Notifications.addNotificationResponseReceivedListener(handleNotificationResponse);
+    return () => sub.remove();
+  }, [dbInitialized, initError]);
 
   useEffect(() => {
     console.log('[RootLayout] Status changed:', { fontsLoaded, fontError, dbInitialized });

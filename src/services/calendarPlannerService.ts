@@ -286,7 +286,18 @@ export async function importChurchCalendar(pack: ValidatedChurchCalendar): Promi
   });
 
   if (Platform.OS !== 'web') {
-    for (const ev of createdEvents) {
+    const windowCutoffMs = Date.now() + IMPORTED_REMINDER_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+    const upcomingEvents = createdEvents
+      .filter((ev) => {
+        const { hour, minute } = parseEventTime(ev.time);
+        const [y, m, d] = ev.date.split('-').map(Number);
+        const ms = new Date(y, m - 1, d, hour, minute).getTime();
+        return ms > Date.now() && ms <= windowCutoffMs;
+      })
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(0, MAX_IMPORTED_REMINDERS);
+
+    for (const ev of upcomingEvents) {
       try {
         await scheduleEventReminder(ev.id, ev.date, ev.time, ev.title, ev.location);
       } catch (err) {
@@ -303,6 +314,25 @@ function eventReminderId(eventId: string): string {
   return `event_${eventId}`;
 }
 
+const MAX_IMPORTED_REMINDERS = 15;
+const IMPORTED_REMINDER_WINDOW_DAYS = 14;
+
+/** Parse time strings like "10:00 AM", "7 PM", "10am", or "14:30" into 24h { hour, minute }. */
+function parseEventTime(timeStr?: string): { hour: number; minute: number } {
+  if (!timeStr) return { hour: 9, minute: 0 };
+  const match = timeStr.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$/i);
+  if (!match) return { hour: 9, minute: 0 };
+  let h = parseInt(match[1], 10);
+  const m = match[2] ? parseInt(match[2], 10) : 0;
+  const period = match[3]?.toUpperCase();
+  if (period === 'PM' && h < 12) h += 12;
+  if (period === 'AM' && h === 12) h = 0;
+  if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+    return { hour: h, minute: m };
+  }
+  return { hour: 9, minute: 0 };
+}
+
 async function scheduleEventReminder(
   eventId: string,
   dateStr: string,
@@ -310,29 +340,16 @@ async function scheduleEventReminder(
   title?: string,
   location?: string
 ) {
-  // Parse hour and minute from timeStr like "10:00 AM" or "14:30"
-  let hour = 9;
-  let minute = 0;
+  const { status } = await Notifications.getPermissionsAsync();
+  if (status !== 'granted') return;
 
-  if (timeStr) {
-    const ampmMatch = timeStr.match(/(\d+):(\d+)\s*(AM|PM)?/i);
-    if (ampmMatch) {
-      let h = parseInt(ampmMatch[1], 10);
-      const m = parseInt(ampmMatch[2], 10);
-      const period = ampmMatch[3]?.toUpperCase();
-      if (period === 'PM' && h < 12) h += 12;
-      if (period === 'AM' && h === 12) h = 0;
-      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
-        hour = h;
-        minute = m;
-      }
-    }
-  }
-
+  const { hour, minute } = parseEventTime(timeStr);
   const [year, month, day] = dateStr.split('-').map(Number);
-  const targetDate = new Date(year, month - 1, day, hour, minute);
+  const eventDate = new Date(year, month - 1, day, hour, minute);
+  // Notify 30 minutes before the meeting starts (or at start time if < 30m away)
+  const leadDate = new Date(eventDate.getTime() - 30 * 60 * 1000);
+  const targetDate = leadDate.getTime() > Date.now() ? leadDate : eventDate;
 
-  // If in the future, schedule notification
   if (targetDate.getTime() > Date.now()) {
     await Notifications.scheduleNotificationAsync({
       identifier: eventReminderId(eventId),
@@ -342,6 +359,7 @@ async function scheduleEventReminder(
           location ? ` at ${location}` : ''
         }`,
         sound: true,
+        data: { type: 'event', date: dateStr, eventId },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,

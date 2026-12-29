@@ -27,6 +27,7 @@ export const USER_TABLES = [
   'reading_plan_day_chapters',
   'reading_progress',
   'chat_history',
+  'verse_calendar',
 ] as const;
 
 const NOTES_TRIGGERS = ['notes_ai', 'notes_ad', 'notes_au'] as const;
@@ -217,6 +218,18 @@ export function userTablesDdl(schema: string = USER_SCHEMA): string[] {
 
     `CREATE INDEX IF NOT EXISTS ${s}idx_chat_session ON chat_history(session_id, created_at)`,
 
+    `CREATE TABLE IF NOT EXISTS ${s}verse_calendar (
+      id              TEXT PRIMARY KEY,
+      source          TEXT DEFAULT 'system',
+      version_id      TEXT NOT NULL DEFAULT 'kjv',
+      book_number     INTEGER NOT NULL,
+      chapter         INTEGER NOT NULL,
+      verse_number    INTEGER NOT NULL,
+      calendar_type   TEXT NOT NULL CHECK(calendar_type IN ('daily','monthly','yearly')),
+      target_date     TEXT NOT NULL,
+      created_at      TEXT DEFAULT (datetime('now'))
+    )`,
+
     `INSERT OR IGNORE INTO ${s}profile (id) VALUES ('local_user')`,
   ];
 }
@@ -259,9 +272,14 @@ export async function copyUserTables(
       const after = await db.all<{ n: number }>(`SELECT COUNT(*) AS n FROM ${toSchema}.${table}`);
       copied[table] = after[0].n - before[0].n;
     }
-    // The insert trigger already indexes copied notes; rebuild in case the
-    // target index was out of step before the copy.
-    await db.run(`INSERT INTO ${toSchema}.notes_fts(notes_fts) VALUES('rebuild')`);
+    // Rebuild notes_fts only if it exists (skipped when sqlite3 lacks fts5)
+    try {
+      await db.run(`INSERT INTO ${toSchema}.notes_fts(notes_fts) VALUES('rebuild')`);
+    } catch (e) {
+      if (!String(e).includes('no such table') && !String(e).includes('no such module: fts5')) {
+        throw e;
+      }
+    }
   });
   return copied;
 }
@@ -281,11 +299,17 @@ export async function dropUserTables(db: SqlExecutor, schema: string): Promise<v
 
 /** Create the user tables in the attached user schema. */
 export async function ensureUserSchema(db: SqlExecutor, schema: string = USER_SCHEMA): Promise<void> {
+  let ftsAvailable = true;
   for (const sql of userTablesDdl(schema)) {
+    const isNotesTrigger = NOTES_TRIGGERS.some((t) => sql.includes(`TRIGGER IF NOT EXISTS`) && sql.includes(t));
+    if (!ftsAvailable && isNotesTrigger) {
+      continue;
+    }
     try {
       await db.exec(sql);
     } catch (e) {
       if (String(e).includes('no such module: fts5')) {
+        ftsAvailable = false;
         continue;
       }
       throw e;

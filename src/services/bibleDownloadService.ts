@@ -643,7 +643,7 @@ async function installRomanizedEdition(
         }
       }
 
-      const importedRow = await db.getFirstAsync<{ count: number }>(
+      const importedRow = await txDb.getFirstAsync<{ count: number }>(
         'SELECT COUNT(*) as count FROM verses WHERE LOWER(version_id) = ?',
         [normVersion]
       );
@@ -757,11 +757,6 @@ async function downloadViaDatabaseAttach(
     report('completed', 100, `${downloadedFileName} is ready for offline reading!`);
     return true;
   } finally {
-    try {
-      await db.execAsync('DETACH DATABASE temp_src;');
-    } catch (e) {
-      console.warn('[BibleDownloadService] Detach error:', e);
-    }
     try {
       await FileSystem.deleteAsync(tempFileUri, { idempotent: true });
     } catch (e) {

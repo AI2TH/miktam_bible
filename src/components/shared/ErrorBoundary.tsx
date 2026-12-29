@@ -1,5 +1,5 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
-import { View, StyleSheet } from 'react-native';
+import { View, StyleSheet, Appearance } from 'react-native';
 import { Text } from '../ui/Text';
 import { Button } from '../ui/Button';
 
@@ -32,13 +32,30 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public render() {
     if (this.state.hasError) {
+      const isDark = Appearance.getColorScheme() !== 'light';
       return (
-        <View style={styles.container}>
-          <Text variant="h2" color="error" style={styles.title}>
-            Something went wrong.
+        <View
+          style={[
+            styles.container,
+            { backgroundColor: isDark ? '#0F0F14' : '#FAF8F5' },
+          ]}
+        >
+          <Text
+            variant="h2"
+            style={[styles.title, { color: isDark ? '#E07B7B' : '#B92C20' }]}
+          >
+            Something went wrong
           </Text>
-          <Text variant="body" color="textSecondary" style={styles.description}>
-            {this.state.error?.message || 'An unexpected rendering error occurred.'}
+          <Text
+            variant="body"
+            style={[
+              styles.description,
+              { color: isDark ? '#A8A8B8' : '#545464' },
+            ]}
+          >
+            {__DEV__ && this.state.error?.message
+              ? this.state.error.message
+              : 'An unexpected error occurred while rendering this screen. Please try again.'}
           </Text>
           <Button
             label="Try Again"
@@ -59,7 +76,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
-    backgroundColor: '#0F0F14',
   },
   title: {
     fontWeight: 'bold',
@@ -69,8 +85,9 @@ const styles = StyleSheet.create({
   description: {
     textAlign: 'center',
     marginBottom: 24,
+    lineHeight: 22,
   },
   button: {
-    minWidth: 150,
+    minWidth: 160,
   },
 });

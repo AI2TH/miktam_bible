@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, StyleSheet, TouchableOpacity } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../theme';
 import { Text } from '../ui/Text';
 import {
@@ -19,6 +20,10 @@ interface CalendarGridProps {
   onSelectDate?: (dateStr: string) => void;
   todoDates?: string[];
   eventDates?: string[];
+  visibleMonth?: Date;
+  onPrevMonth?: () => void;
+  onNextMonth?: () => void;
+  onGoToToday?: () => void;
 }
 
 export function CalendarGrid({
@@ -27,12 +32,19 @@ export function CalendarGrid({
   onSelectDate,
   todoDates = [],
   eventDates = [],
+  visibleMonth,
+  onPrevMonth,
+  onNextMonth,
+  onGoToToday,
 }: CalendarGridProps) {
   const { colors, spacing, borderRadius } = useTheme();
 
   const today = new Date();
-  const monthStart = startOfMonth(today);
-  const monthEnd = endOfMonth(today);
+  const displayDate = visibleMonth ?? today;
+  const isCurrentMonth = isSameMonth(displayDate, today);
+
+  const monthStart = startOfMonth(displayDate);
+  const monthEnd = endOfMonth(displayDate);
   const gridStart = startOfWeek(monthStart);
   const gridEnd = endOfWeek(monthEnd);
 
@@ -45,9 +57,48 @@ export function CalendarGrid({
 
   return (
     <View style={styles.container}>
-      <Text variant="h3" style={[styles.monthLabel, { marginBottom: spacing.md }]}>
-        {format(today, 'MMMM yyyy')}
-      </Text>
+      {/* Month / Year Navigation Header */}
+      <View style={[styles.monthHeader, { marginBottom: spacing.md }]}>
+        <TouchableOpacity
+          onPress={onPrevMonth}
+          disabled={!onPrevMonth}
+          style={[styles.navBtn, { backgroundColor: colors.surfaceElevated, borderColor: colors.border, borderRadius: borderRadius.md }]}
+          accessibilityRole="button"
+          accessibilityLabel="Previous month"
+          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+        >
+          <Ionicons name="chevron-back" size={18} color={colors.primary} />
+        </TouchableOpacity>
+
+        <View style={styles.monthTitleWrap}>
+          <Text variant="h3" style={styles.monthLabel}>
+            {format(displayDate, 'MMMM yyyy')}
+          </Text>
+          {!isCurrentMonth && onGoToToday && (
+            <TouchableOpacity
+              onPress={onGoToToday}
+              style={[styles.todayChip, { backgroundColor: colors.primaryMuted, borderRadius: borderRadius.full }]}
+              accessibilityRole="button"
+              accessibilityLabel="Jump to current month"
+            >
+              <Text variant="caption" color="primary" style={{ fontWeight: '700', fontSize: 10 }}>
+                Today
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        <TouchableOpacity
+          onPress={onNextMonth}
+          disabled={!onNextMonth}
+          style={[styles.navBtn, { backgroundColor: colors.surfaceElevated, borderColor: colors.border, borderRadius: borderRadius.md }]}
+          accessibilityRole="button"
+          accessibilityLabel="Next month"
+          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+        >
+          <Ionicons name="chevron-forward" size={18} color={colors.primary} />
+        </TouchableOpacity>
+      </View>
 
       {/* Week day abbreviations */}
       <View style={styles.weekHeader}>
@@ -61,7 +112,7 @@ export function CalendarGrid({
       {/* Grid of days */}
       <View style={styles.grid}>
         {days.map((day, idx) => {
-          const inMonth = isSameMonth(day, today);
+          const inMonth = isSameMonth(day, displayDate);
           const dayStr = format(day, 'yyyy-MM-dd');
           const isRead = readDatesSet.has(dayStr);
           const hasTodo = todoDatesSet.has(dayStr);
@@ -79,6 +130,9 @@ export function CalendarGrid({
               activeOpacity={0.7}
               onPress={() => onSelectDate?.(dayStr)}
               style={styles.dayCell}
+              accessibilityRole="button"
+              accessibilityLabel={`${format(day, 'MMMM d, yyyy')}${hasEvent ? ', has church meeting' : ''}${hasTodo ? ', has to-do' : ''}${isRead ? ', read' : ''}`}
+              accessibilityState={{ selected: isSelected }}
             >
               <View
                 style={[
@@ -135,7 +189,7 @@ export function CalendarGrid({
       </View>
 
       {/* Legend */}
-      <View style={styles.legendRow}>
+      <View style={[styles.legendRow, { borderTopColor: colors.border }]}>
         <View style={styles.legendItem}>
           <View style={[styles.legendBox, { backgroundColor: colors.primary }]} />
           <Text variant="caption" color="textSecondary">Read</Text>
@@ -158,9 +212,33 @@ const styles = StyleSheet.create({
     width: '100%',
     padding: 12,
   },
+  monthHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  navBtn: {
+    width: 34,
+    height: 34,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  monthTitleWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
   monthLabel: {
     fontWeight: 'bold',
     textAlign: 'center',
+  },
+  todayChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
   },
   weekHeader: {
     flexDirection: 'row',
@@ -215,7 +293,6 @@ const styles = StyleSheet.create({
     marginTop: 14,
     paddingTop: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255,255,255,0.1)',
   },
   legendItem: {
     flexDirection: 'row',

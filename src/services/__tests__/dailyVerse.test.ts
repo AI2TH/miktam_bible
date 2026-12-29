@@ -100,15 +100,15 @@ test('changing the time changes every id, so the old ones are replaced', () => {
   assert.ok(late.every((id) => !early.has(id)));
 });
 
-test('default: on at 12:00 AM every day for users who never chose (new install or upgrade)', () => {
+test('default: on at 8:00 AM every day for users who never chose (new install or upgrade)', () => {
   // Nothing stored: a new install, or an existing user after the upgrade
   assert.equal(resolveDailyVerseTime(undefined), DEFAULT_DAILY_VERSE_TIME);
-  assert.equal(resolveDailyVerseTime(null), '00:00');
+  assert.equal(resolveDailyVerseTime(null), '08:00');
   const plan = planDailyVerseNotifications(new Date(2026, 10, 15, 9), resolveDailyVerseTime(undefined), 14);
-  // Today's midnight has passed, so it starts tomorrow at 00:00, one a day
+  // Today's 8:00 AM has passed, so it starts tomorrow at 08:00, one a day
   assert.equal(plan.length, 13);
-  assert.equal(plan[0].id, `${DAILY_VERSE_PREFIX}2026-11-16_0000`);
-  assert.ok(plan.every((p) => p.fireAt.getHours() === 0 && p.fireAt.getMinutes() === 0));
+  assert.equal(plan[0].id, `${DAILY_VERSE_PREFIX}2026-11-16_0800`);
+  assert.ok(plan.every((p) => p.fireAt.getHours() === 8 && p.fireAt.getMinutes() === 0));
   assert.equal(new Set(plan.map((p) => p.dateKey)).size, plan.length);
 });
 
@@ -132,7 +132,7 @@ test('turning it off is kept too, and is not reset to the default', () => {
   assert.deepEqual(planDailyVerseNotifications(new Date(2026, 10, 15, 6), resolveDailyVerseTime(stored)), []);
 });
 
-test('a corrupt stored value falls back to the 12:00 AM default', () => {
-  assert.equal(resolveDailyVerseTime('25:99'), '00:00');
-  assert.equal(resolveDailyVerseTime('soon'), '00:00');
+test('a corrupt stored value falls back to the 8:00 AM default', () => {
+  assert.equal(resolveDailyVerseTime('25:99'), '08:00');
+  assert.equal(resolveDailyVerseTime('soon'), '08:00');
 });

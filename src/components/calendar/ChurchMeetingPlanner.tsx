@@ -9,6 +9,7 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
+  Alert,
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -181,7 +182,14 @@ export function ChurchMeetingPlanner({
 
                 <TouchableOpacity
                   hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                  onPress={() => onDeleteEvent(event.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete ${event.title}`}
+                  onPress={() =>
+                    Alert.alert('Delete Meeting', `Remove "${event.title}" from your calendar?`, [
+                      { text: 'Cancel', style: 'cancel' },
+                      { text: 'Delete', style: 'destructive', onPress: () => onDeleteEvent(event.id) },
+                    ])
+                  }
                 >
                   <Ionicons name="trash-outline" size={18} color={colors.textTertiary} />
                 </TouchableOpacity>

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import Constants from 'expo-constants';
 import { View, StyleSheet, ScrollView, TouchableOpacity, Image, Modal, useWindowDimensions } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useNavigation } from 'expo-router';
@@ -118,6 +119,24 @@ export default function HomeScreen() {
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <Header title="Home" />
       <ScrollView contentContainerStyle={[styles.container, { padding: spacing.base, paddingBottom: spacing.xl }]} showsVerticalScrollIndicator={false}>
+
+        {/* Live Reading Snapshot Strip */}
+        <View style={[styles.statsStrip, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: borderRadius.lg, marginBottom: spacing.md }]}>
+          <View style={styles.statCol}>
+            <Text variant="h3" color="primary" style={{ fontWeight: '800' }}>{streak}</Text>
+            <Text variant="caption" color="textSecondary">Day Streak</Text>
+          </View>
+          <View style={[styles.statDivider, { backgroundColor: colors.border }]} />
+          <View style={styles.statCol}>
+            <Text variant="h3" color="primary" style={{ fontWeight: '800' }}>{stats.chaptersReadThisWeek}</Text>
+            <Text variant="caption" color="textSecondary">This Week</Text>
+          </View>
+          <View style={[styles.statDivider, { backgroundColor: colors.border }]} />
+          <View style={styles.statCol}>
+            <Text variant="h3" color="primary" style={{ fontWeight: '800' }}>{stats.totalChaptersRead}</Text>
+            <Text variant="caption" color="textSecondary">Total Ch.</Text>
+          </View>
+        </View>
 
         {/* Continue Reading Card */}
         <Card style={[styles.continueCard, { marginBottom: spacing.md }]} bordered>
@@ -312,7 +331,7 @@ export default function HomeScreen() {
             Miktam Bible
           </Text>
           <Text variant="caption" color="textTertiary" style={{ marginTop: 2 }}>
-            Your offline study companion • v1.2.4
+            Your offline study companion • v{Constants.expoConfig?.version || '1.2.6'}
           </Text>
         </View>
       </ScrollView>
@@ -323,6 +342,22 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+  },
+  statsStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+  },
+  statCol: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 2,
+  },
+  statDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 28,
   },
   container: {
     flexGrow: 1,

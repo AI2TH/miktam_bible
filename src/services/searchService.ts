@@ -106,18 +106,32 @@ async function searchAllDownloadedFts(
     [ftsQuery, limit + 1, offset]
   );
 
-  if (rows.length === 0 && words.length > 1 && offset === 0) {
-    rows = await db.getAllAsync<any>(
-      `SELECT v.id, v.version_id, v.book_number, v.chapter, v.verse_number, v.text, f.rank
-       FROM verses_fts f
-       JOIN verses v ON v.id = f.rowid
-       WHERE f.verses_fts MATCH ?
-         AND v.book_number <= 66
-         AND (LOWER(v.version_id) = 'kjv' OR LOWER(v.version_id) IN (SELECT LOWER(id) FROM bible_versions WHERE is_downloaded = 1))
-       ORDER BY f.rank, v.id
-       LIMIT ? OFFSET ?`,
-      [quoted.join(' OR '), limit + 1, offset]
-    );
+  // Use OR fallback consistently across pages (not just offset === 0) so pagination never cuts off early
+  if (rows.length === 0 && words.length > 1) {
+    const andCountRow = offset > 0
+      ? await db.getFirstAsync<{ count: number }>(
+          `SELECT COUNT(*) AS count
+           FROM verses_fts f
+           JOIN verses v ON v.id = f.rowid
+           WHERE f.verses_fts MATCH ?
+             AND v.book_number <= 66
+             AND (LOWER(v.version_id) = 'kjv' OR LOWER(v.version_id) IN (SELECT LOWER(id) FROM bible_versions WHERE is_downloaded = 1))`,
+          [ftsQuery]
+        )
+      : { count: 0 };
+    if ((andCountRow?.count ?? 0) === 0) {
+      rows = await db.getAllAsync<any>(
+        `SELECT v.id, v.version_id, v.book_number, v.chapter, v.verse_number, v.text, f.rank
+         FROM verses_fts f
+         JOIN verses v ON v.id = f.rowid
+         WHERE f.verses_fts MATCH ?
+           AND v.book_number <= 66
+           AND (LOWER(v.version_id) = 'kjv' OR LOWER(v.version_id) IN (SELECT LOWER(id) FROM bible_versions WHERE is_downloaded = 1))
+         ORDER BY f.rank, v.id
+         LIMIT ? OFFSET ?`,
+        [quoted.join(' OR '), limit + 1, offset]
+      );
+    }
   }
 
   const page = toPage(rows, limit);

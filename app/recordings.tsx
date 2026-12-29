@@ -437,38 +437,46 @@ export default function RecordingsScreen() {
                       </Text>
                     ) : item.transcriptionStatus === 'needs_model' ? (
                       <View>
-                        <Text variant="bodySmall" color="textTertiary" style={{ fontStyle: 'italic' }}>
-                          Transcription needs the speech model ({speechModelSizeMb} MB).
-                        </Text>
-                        {whisperDownloadPct !== null ? (
-                          <View style={[styles.inlineAction, { marginTop: spacing.sm }]}>
-                            <ActivityIndicator size="small" color={colors.primary} />
-                            <Text variant="caption" color="primary" style={{ fontWeight: 'bold', marginLeft: 6 }}>
-                              Downloading {whisperDownloadPct}%
+                        {Platform.OS === 'android' ? (
+                          <Text variant="bodySmall" color="textTertiary" style={{ fontStyle: 'italic' }}>
+                            On-device transcription is not yet available for Android AAC recordings. Audio playback, editing topics, and sharing work fully offline.
+                          </Text>
+                        ) : (
+                          <>
+                            <Text variant="bodySmall" color="textTertiary" style={{ fontStyle: 'italic' }}>
+                              Transcription needs the speech model ({speechModelSizeMb} MB).
                             </Text>
-                          </View>
-                        ) : whisperModel?.isDownloaded ? (
-                          <TouchableOpacity
-                            onPress={() => handleTranscribeNow(item)}
-                            disabled={transcribing}
-                            style={[styles.inlineAction, styles.actionButton, { backgroundColor: colors.primary, marginTop: spacing.sm, opacity: transcribing ? 0.6 : 1 }]}
-                          >
-                            <Ionicons name="text-outline" size={14} color={colors.textInverse} />
-                            <Text variant="caption" color="inverse" style={{ fontWeight: 'bold', marginLeft: 4 }}>
-                              Transcribe now
-                            </Text>
-                          </TouchableOpacity>
-                        ) : whisperModel ? (
-                          <TouchableOpacity
-                            onPress={handleDownloadWhisper}
-                            style={[styles.inlineAction, styles.actionButton, { backgroundColor: colors.primary, marginTop: spacing.sm }]}
-                          >
-                            <Ionicons name="download-outline" size={14} color={colors.textInverse} />
-                            <Text variant="caption" color="inverse" style={{ fontWeight: 'bold', marginLeft: 4 }}>
-                              Download speech model
-                            </Text>
-                          </TouchableOpacity>
-                        ) : null}
+                            {whisperDownloadPct !== null ? (
+                              <View style={[styles.inlineAction, { marginTop: spacing.sm }]}>
+                                <ActivityIndicator size="small" color={colors.primary} />
+                                <Text variant="caption" color="primary" style={{ fontWeight: 'bold', marginLeft: 6 }}>
+                                  Downloading {whisperDownloadPct}%
+                                </Text>
+                              </View>
+                            ) : whisperModel?.isDownloaded ? (
+                              <TouchableOpacity
+                                onPress={() => handleTranscribeNow(item)}
+                                disabled={transcribing}
+                                style={[styles.inlineAction, styles.actionButton, { backgroundColor: colors.primary, marginTop: spacing.sm, opacity: transcribing ? 0.6 : 1 }]}
+                              >
+                                <Ionicons name="text-outline" size={14} color={colors.textInverse} />
+                                <Text variant="caption" color="inverse" style={{ fontWeight: 'bold', marginLeft: 4 }}>
+                                  Transcribe now
+                                </Text>
+                              </TouchableOpacity>
+                            ) : whisperModel ? (
+                              <TouchableOpacity
+                                onPress={handleDownloadWhisper}
+                                style={[styles.inlineAction, styles.actionButton, { backgroundColor: colors.primary, marginTop: spacing.sm }]}
+                              >
+                                <Ionicons name="download-outline" size={14} color={colors.textInverse} />
+                                <Text variant="caption" color="inverse" style={{ fontWeight: 'bold', marginLeft: 4 }}>
+                                  Download speech model
+                                </Text>
+                              </TouchableOpacity>
+                            ) : null}
+                          </>
+                        )}
                       </View>
                     ) : item.transcriptionStatus === 'failed' ? (
                       <Text variant="bodySmall" color="error" style={{ fontStyle: 'italic' }}>

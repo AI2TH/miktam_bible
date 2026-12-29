@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   StyleSheet,
@@ -636,13 +636,16 @@ export function ReadingPlanSection({
     'custom',
   ];
 
-  // Schedule preview for currently selected plan type in modal
-  const previewSchedule = getSchedulePreview(
-    selectedPlanType,
-    5,
-    selectedPlanType === 'custom' ? clampCustomDays(customDaysStr) : undefined,
-    selectedPlanType === 'custom' ? customScope : undefined
-  );
+  // Schedule preview computed only when the configuration modal is open
+  const previewSchedule = useMemo(() => {
+    if (!selectorVisible) return [];
+    return getSchedulePreview(
+      selectedPlanType,
+      5,
+      selectedPlanType === 'custom' ? clampCustomDays(customDaysStr) : undefined,
+      selectedPlanType === 'custom' ? customScope : undefined
+    );
+  }, [selectorVisible, selectedPlanType, customDaysStr, customScope]);
 
   // Filtered days in Schedule Explorer
   const filteredDays = allDays.filter((d) => {
