@@ -949,10 +949,6 @@ export async function downloadBibleVersion(
       addCandidate(catalogItem.abbreviation);
       addCandidate(getAi2thDbFileName(catalogItem.abbreviation));
       addCandidate(getAi2thDbFileName(catalogItem.abbreviation.toLowerCase()));
-      if (catalogItem.language && catalogItem.language !== 'rom') {
-        addCandidate(catalogItem.language);
-        addCandidate(catalogItem.language.toLowerCase());
-      }
     }
     const ai2thMapped = getAi2thDbFileName(normVersion);
     addCandidate(ai2thMapped);

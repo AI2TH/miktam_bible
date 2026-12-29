@@ -117,7 +117,29 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
-      <Header title="Home" />
+      <Header
+        title="Home"
+        rightAction={
+          <TouchableOpacity
+            onPress={() => router.push('/settings' as any)}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 18,
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth: 1,
+              justifyContent: 'center',
+              alignItems: 'center',
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Open settings"
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+          >
+            <Ionicons name="settings-outline" size={18} color={colors.primary} />
+          </TouchableOpacity>
+        }
+      />
       <ScrollView contentContainerStyle={[styles.container, { padding: spacing.base, paddingBottom: spacing.xl }]} showsVerticalScrollIndicator={false}>
 
         {/* Live Reading Snapshot Strip */}

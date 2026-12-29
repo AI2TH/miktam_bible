@@ -1,0 +1,332 @@
+import React, { useEffect, useState } from 'react';
+import {
+  View,
+  ScrollView,
+  StyleSheet,
+  TouchableOpacity,
+  Alert,
+  Linking,
+  Share,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Constants from 'expo-constants';
+import * as Notifications from 'expo-notifications';
+import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { useTheme } from '../src/theme';
+import { Header } from '../src/components/shared/Header';
+import { Card } from '../src/components/ui/Card';
+import { Text } from '../src/components/ui/Text';
+import { Button } from '../src/components/ui/Button';
+import { useSettingsStore } from '../src/stores/settingsStore';
+import { useReaderStore } from '../src/stores/readerStore';
+import { useHighlightLabelsStore } from '../src/stores/highlightLabelsStore';
+import { getAllNotes } from '../src/services/noteService';
+import { getAllBookmarks } from '../src/services/bookmarkService';
+import { getDatabase, isDatabaseInitialized } from '../src/services/database';
+import { getChurchCalendarSubscriptions } from '../src/services/churchCalendarSyncService';
+import { formatTo12Hour } from '../src/components/calendar/ReadingPlanSection';
+import { guarded } from '../src/utils/reportError';
+
+export default function SettingsScreen() {
+  const { colors, spacing, borderRadius } = useTheme();
+  const { themeMode, setThemeMode, dailyVerseTime } = useSettingsStore();
+  const { currentVersionId, fontSize, setFontSize } = useReaderStore();
+  const { labels } = useHighlightLabelsStore();
+
+  const [notifStatus, setNotifStatus] = useState<string>('checking');
+  const [downloadedCount, setDownloadedCount] = useState<number>(1);
+  const [syncedTabsCount, setSyncedTabsCount] = useState<number>(0);
+  const [exporting, setExporting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    Notifications.getPermissionsAsync()
+      .then((res) => {
+        if (active) setNotifStatus(res.status);
+      })
+      .catch(() => {
+        if (active) setNotifStatus('unknown');
+      });
+
+    getChurchCalendarSubscriptions()
+      .then((list) => {
+        if (active) setSyncedTabsCount(list.length);
+      })
+      .catch(() => {});
+
+    if (isDatabaseInitialized()) {
+      getDatabase()
+        .getFirstAsync<{ count: number }>(
+          'SELECT COUNT(*) as count FROM bible_versions WHERE is_downloaded = 1'
+        )
+        .then((row) => {
+          if (active && row) setDownloadedCount(row.count);
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleExportBackup = guarded('Settings', async () => {
+    if (!isDatabaseInitialized()) {
+      Alert.alert('Not Ready', 'Please wait for the database to finish loading.');
+      return;
+    }
+    setExporting(true);
+    try {
+      const [notes, bookmarks, todos, events, plans] = await Promise.all([
+        getAllNotes().catch(() => []),
+        getAllBookmarks().catch(() => []),
+        getDatabase().getAllAsync('SELECT * FROM calendar_todos').catch(() => []),
+        getDatabase().getAllAsync('SELECT * FROM calendar_events').catch(() => []),
+        getDatabase().getAllAsync('SELECT * FROM reading_plans').catch(() => []),
+      ]);
+      const backupPayload = JSON.stringify(
+        {
+          app: 'Miktam Bible',
+          version: Constants.expoConfig?.version || '1.2.7',
+          exportedAt: new Date().toISOString(),
+          highlightLabels: labels,
+          notes,
+          bookmarks,
+          calendarTodos: todos,
+          calendarEvents: events,
+          readingPlans: plans,
+        },
+        null,
+        2
+      );
+      await Share.share({
+        title: `Miktam Bible Backup (${new Date().toISOString().slice(0, 10)})`,
+        message: backupPayload,
+      });
+    } finally {
+      setExporting(false);
+    }
+  }, 'Could not export backup data.');
+
+  const themeOptions: { id: 'system' | 'light' | 'dark'; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+    { id: 'system', label: 'System', icon: 'phone-portrait-outline' },
+    { id: 'light', label: 'Light', icon: 'sunny-outline' },
+    { id: 'dark', label: 'Dark', icon: 'moon-outline' },
+  ];
+
+  const appVersion = Constants.expoConfig?.version || '1.2.7';
+
+  return (
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+      <Header title="Settings" showBack={true} showThemeToggle={false} />
+
+      <ScrollView contentContainerStyle={{ padding: spacing.base, gap: spacing.md, paddingBottom: spacing['2xl'] }}>
+        {/* Appearance */}
+        <Card bordered style={styles.sectionCard}>
+          <Text variant="h3" style={styles.sectionTitle}>Appearance</Text>
+          <View style={styles.themeRow}>
+            {themeOptions.map((opt) => {
+              const active = themeMode === opt.id;
+              return (
+                <TouchableOpacity
+                  key={opt.id}
+                  onPress={() => setThemeMode(opt.id)}
+                  style={[
+                    styles.themeBtn,
+                    {
+                      backgroundColor: active ? colors.primary : colors.surfaceElevated,
+                      borderColor: active ? colors.primary : colors.border,
+                      borderRadius: borderRadius.md,
+                    },
+                  ]}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={`${opt.label} theme`}
+                >
+                  <Ionicons
+                    name={opt.icon}
+                    size={16}
+                    color={active ? colors.textInverse : colors.textSecondary}
+                  />
+                  <Text
+                    variant="caption"
+                    color={active ? 'inverse' : 'textPrimary'}
+                    style={{ fontWeight: active ? '700' : '500' }}
+                  >
+                    {opt.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <View style={[styles.settingRow, { borderTopColor: colors.border, marginTop: 12, paddingTop: 12 }]}>
+            <View style={{ flex: 1 }}>
+              <Text variant="bodySmall" style={{ fontWeight: '600' }}>Scripture Font Size</Text>
+              <Text variant="caption" color="textSecondary">Currently {fontSize}px</Text>
+            </View>
+            <View style={styles.fontControls}>
+              <TouchableOpacity
+                onPress={() => setFontSize(fontSize - 1)}
+                style={[styles.stepBtn, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}
+                accessibilityRole="button"
+                accessibilityLabel="Decrease scripture font size"
+              >
+                <Text variant="bodySmall" style={{ fontWeight: '700' }}>A-</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setFontSize(fontSize + 1)}
+                style={[styles.stepBtn, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}
+                accessibilityRole="button"
+                accessibilityLabel="Increase scripture font size"
+              >
+                <Text variant="bodySmall" style={{ fontWeight: '700' }}>A+</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Card>
+
+        {/* Notifications */}
+        <Card bordered style={styles.sectionCard}>
+          <Text variant="h3" style={styles.sectionTitle}>Notifications</Text>
+          <View style={styles.settingRow}>
+            <View style={{ flex: 1 }}>
+              <Text variant="bodySmall" style={{ fontWeight: '600' }}>System Permission</Text>
+              <Text variant="caption" color={notifStatus === 'granted' ? 'success' : 'error'}>
+                {notifStatus === 'granted' ? 'Allowed' : notifStatus === 'denied' ? 'Blocked — reminders will not show' : notifStatus}
+              </Text>
+            </View>
+            {notifStatus !== 'granted' && (
+              <Button
+                label="Open Settings"
+                variant="outline"
+                onPress={() => Linking.openSettings()}
+              />
+            )}
+          </View>
+          <View style={[styles.settingRow, { borderTopColor: colors.border, paddingTop: 10 }]}>
+            <View style={{ flex: 1 }}>
+              <Text variant="bodySmall" style={{ fontWeight: '600' }}>Daily Verse Reminder</Text>
+              <Text variant="caption" color="textSecondary">
+                {dailyVerseTime ? `Every day at ${formatTo12Hour(dailyVerseTime) || dailyVerseTime}` : 'Turned off'}
+              </Text>
+            </View>
+            <Button
+              label="Change"
+              variant="ghost"
+              onPress={() => router.navigate('/(tabs)' as any)}
+            />
+          </View>
+        </Card>
+
+        {/* Data & Storage */}
+        <Card bordered style={styles.sectionCard}>
+          <Text variant="h3" style={styles.sectionTitle}>Data, Storage &amp; Backup</Text>
+          <View style={styles.settingRow}>
+            <View style={{ flex: 1 }}>
+              <Text variant="bodySmall" style={{ fontWeight: '600' }}>Offline Bibles</Text>
+              <Text variant="caption" color="textSecondary">
+                {downloadedCount} downloaded • Active: {currentVersionId.toUpperCase()}
+              </Text>
+            </View>
+            <Button
+              label="Manage"
+              variant="ghost"
+              onPress={() => router.navigate('/(tabs)/read' as any)}
+            />
+          </View>
+
+          <View style={[styles.settingRow, { borderTopColor: colors.border, paddingTop: 10 }]}>
+            <View style={{ flex: 1 }}>
+              <Text variant="bodySmall" style={{ fontWeight: '600' }}>Synced Church Calendars</Text>
+              <Text variant="caption" color="textSecondary">
+                {syncedTabsCount} auto-synced tab(s)
+              </Text>
+            </View>
+            <Button
+              label="Open"
+              variant="ghost"
+              onPress={() => router.navigate('/(tabs)/calendar' as any)}
+            />
+          </View>
+
+          <View style={{ marginTop: 8 }}>
+            <Button
+              label="Export Notes, Highlights & Plans (JSON)"
+              onPress={handleExportBackup}
+              loading={exporting}
+              variant="secondary"
+              icon={<Ionicons name="download-outline" size={18} color={colors.primary} />}
+            />
+          </View>
+        </Card>
+
+        {/* About & Links */}
+        <Card bordered style={styles.sectionCard}>
+          <Text variant="h3" style={styles.sectionTitle}>About Miktam Bible</Text>
+          <Text variant="bodySmall" color="textSecondary">
+            Version {appVersion} • 100% private &amp; offline-first. No ads or tracking.
+          </Text>
+          <View style={{ gap: 6, marginTop: 8 }}>
+            <TouchableOpacity
+              onPress={() => Linking.openURL('https://ai2th.github.io/privacy.html')}
+              style={styles.linkRow}
+              accessibilityRole="link"
+            >
+              <Ionicons name="shield-checkmark-outline" size={16} color={colors.primary} />
+              <Text variant="bodySmall" color="primary" style={{ fontWeight: '600' }}>Privacy Policy</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => Linking.openURL('mailto:ai2thc@gmail.com?subject=Miktam%20Bible%20Feedback')}
+              style={styles.linkRow}
+              accessibilityRole="link"
+            >
+              <Ionicons name="mail-outline" size={16} color={colors.primary} />
+              <Text variant="bodySmall" color="primary" style={{ fontWeight: '600' }}>Send Feedback (ai2thc@gmail.com)</Text>
+            </TouchableOpacity>
+          </View>
+        </Card>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  sectionCard: { padding: 16, gap: 10 },
+  sectionTitle: { fontWeight: '700' },
+  themeRow: { flexDirection: 'row', gap: 8 },
+  themeBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1,
+    paddingVertical: 10,
+  },
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'transparent',
+  },
+  fontControls: { flexDirection: 'row', gap: 8 },
+  stepBtn: {
+    width: 40,
+    height: 36,
+    borderRadius: 8,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 6,
+  },
+});

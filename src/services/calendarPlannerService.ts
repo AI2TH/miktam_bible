@@ -80,6 +80,17 @@ export async function toggleTodo(id: string, isCompleted: boolean): Promise<void
   }
 }
 
+/** Update an existing to-do item's title */
+export async function updateTodo(id: string, title: string): Promise<void> {
+  try {
+    const db = getDatabase();
+    await db.runAsync('UPDATE calendar_todos SET title = ? WHERE id = ?', [title.trim(), id]);
+  } catch (e) {
+    console.error('[calendarPlannerService] Failed to update todo:', e);
+    throw e;
+  }
+}
+
 /** Delete a to-do item */
 export async function deleteTodo(id: string): Promise<void> {
   try {
@@ -91,27 +102,66 @@ export async function deleteTodo(id: string): Promise<void> {
   }
 }
 
-/** Get all scheduled events/meetings for a specific date */
+/** Get all scheduled events/meetings for a specific date (sorted chronologically) */
 export async function getEventsForDate(date: string): Promise<CalendarEvent[]> {
   try {
     const db = getDatabase();
     const rows = await db.getAllAsync<any>(
-      'SELECT * FROM calendar_events WHERE date = ? ORDER BY event_time ASC, created_at ASC',
+      'SELECT * FROM calendar_events WHERE date = ? ORDER BY created_at ASC',
       [date]
     );
-    return rows.map((r) => ({
-      id: r.id,
-      date: r.date,
-      title: r.title,
-      eventTime: r.event_time,
-      location: r.location,
-      notes: r.notes,
-      reminderEnabled: r.reminder_enabled === 1,
-      createdAt: r.created_at,
-    }));
+    return rows
+      .map((r) => ({
+        id: r.id,
+        date: r.date,
+        title: r.title,
+        eventTime: r.event_time,
+        location: r.location,
+        notes: r.notes,
+        reminderEnabled: r.reminder_enabled === 1,
+        createdAt: r.created_at,
+      }))
+      .sort((a, b) => {
+        if (!a.eventTime && !b.eventTime) return 0;
+        if (!a.eventTime) return 1;
+        if (!b.eventTime) return -1;
+        const pa = parseEventTime(a.eventTime);
+        const pb = parseEventTime(b.eventTime);
+        return pa.hour * 60 + pa.minute - (pb.hour * 60 + pb.minute);
+      });
   } catch (e) {
     console.error('[calendarPlannerService] Failed to get events:', e);
     return [];
+  }
+}
+
+/** Update an existing scheduled church meeting / event */
+export async function updateEvent(
+  id: string,
+  patch: Partial<Omit<CalendarEvent, 'id' | 'createdAt'>>
+): Promise<void> {
+  const db = getDatabase();
+  const existing = await db.getFirstAsync<any>('SELECT * FROM calendar_events WHERE id = ?', [id]);
+  if (!existing) return;
+  const nextDate = patch.date ?? existing.date;
+  const nextTitle = (patch.title ?? existing.title).trim();
+  const nextTime = patch.eventTime !== undefined ? patch.eventTime : existing.event_time;
+  const nextLocation = patch.location !== undefined ? patch.location : existing.location;
+  const nextNotes = patch.notes !== undefined ? patch.notes : existing.notes;
+  const nextReminder = patch.reminderEnabled !== undefined ? patch.reminderEnabled : existing.reminder_enabled === 1;
+
+  await db.runAsync(
+    `UPDATE calendar_events
+     SET date = ?, title = ?, event_time = ?, location = ?, notes = ?, reminder_enabled = ?
+     WHERE id = ?`,
+    [nextDate, nextTitle, nextTime || null, nextLocation || null, nextNotes || null, nextReminder ? 1 : 0, id]
+  );
+
+  if (Platform.OS !== 'web') {
+    await Notifications.cancelScheduledNotificationAsync(eventReminderId(id)).catch(() => {});
+    if (nextReminder) {
+      await scheduleEventReminder(id, nextDate, nextTime || undefined, nextTitle, nextLocation || undefined).catch(() => {});
+    }
   }
 }
 

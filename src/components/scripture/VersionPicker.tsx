@@ -301,7 +301,7 @@ export function VersionPicker({
               if (isDownloaded) {
                 onSelectVersion(item.id);
                 onClose?.();
-              } else {
+              } else if (!isDownloading) {
                 handleDownload(item.id);
               }
             }}
@@ -323,17 +323,12 @@ export function VersionPicker({
                     {item.language.toUpperCase()}
                   </Text>
                 </View>
-                {item.hasAudio && (
-                  <Text variant="caption" color="primary" style={styles.audioIcon}>
-                    🔊 Audio
-                  </Text>
-                )}
               </View>
 
               {isDownloaded ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <View style={[styles.statusPill, { backgroundColor: '#10B98120' }]}>
-                    <Text variant="caption" style={{ color: '#10B981', fontWeight: 'bold' }}>
+                  <View style={[styles.statusPill, { backgroundColor: colors.success + '22' }]}>
+                    <Text variant="caption" style={{ color: colors.success, fontWeight: 'bold' }}>
                       {item.id.toLowerCase() === 'kjv' ? '✓ Bundled Offline' : '✓ Ready Offline'}
                     </Text>
                   </View>

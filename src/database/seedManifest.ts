@@ -9,9 +9,9 @@
  * (with a warning), because the asset is not in this repository.
  */
 export const SEED_DB = {
-  version: '1.1.0',
-  md5: null as string | null,
-  /** Smallest plausible size of the seed (the KJV seed is ~650 MB). */
+  version: '1.2.0',
+  md5: '4433949cb54b7a9188b75b153716382e' as string | null,
+  /** Smallest plausible size of the compacted seed (~119 MB). */
   minSize: 50 * 1024 * 1024,
 };
 

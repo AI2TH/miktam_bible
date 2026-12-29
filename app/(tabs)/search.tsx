@@ -11,7 +11,7 @@ import { Text } from '../../src/components/ui/Text';
 import { useSearch } from '../../src/hooks/useSearch';
 import { useReaderStore } from '../../src/stores/readerStore';
 import { getBookName } from '../../src/utils/bookTranslations';
-import { getVersionAbbreviation } from '../../src/utils/bibleUtils';
+import { getVersionAbbreviation, parseScriptureRef } from '../../src/utils/bibleUtils';
 import { getAllVersions, getDownloadedVersions } from '../../src/services/bibleService';
 import { subscribeDownloadProgress } from '../../src/services/bibleDownloadService';
 import type { BibleVersion } from '../../src/types/bible';
@@ -250,22 +250,67 @@ export default function SearchScreen() {
           >
             <Ionicons name="add-circle-outline" size={14} color={colors.primary} />
             <Text variant="caption" color="primary" style={{ fontWeight: '700', fontSize: 12 }}>
-              Languages / History
+              Translations
             </Text>
           </TouchableOpacity>
         </ScrollView>
       </View>
 
+      {/* Instant Scripture Reference Quick Jump (e.g. "John 3:16") */}
+      {(() => {
+        const ref = parseScriptureRef(query.trim());
+        if (!ref) return null;
+        const label = `${getBookName(ref.bookNumber, searchVersionId === 'all' ? currentVersionId : searchVersionId)} ${ref.chapter}${ref.verseNumber ? `:${ref.verseNumber}` : ''}`;
+        return (
+          <TouchableOpacity
+            onPress={() => {
+              navigateTo(ref.bookNumber, ref.chapter);
+              router.push({
+                pathname: '/(tabs)/read/[book]/[chapter]',
+                params: {
+                  book: ref.bookNumber.toString(),
+                  chapter: ref.chapter.toString(),
+                  ...(ref.verseNumber ? { verse: ref.verseNumber.toString() } : {}),
+                  from: 'search',
+                },
+              });
+            }}
+            style={{
+              marginHorizontal: spacing.base,
+              marginBottom: spacing.sm,
+              padding: spacing.md,
+              borderRadius: borderRadius.md,
+              backgroundColor: colors.primaryMuted,
+              borderColor: colors.primary,
+              borderWidth: 1,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`Jump to ${label}`}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Ionicons name="book-outline" size={18} color={colors.primary} />
+              <Text variant="body" color="primary" style={{ fontWeight: '700' }}>
+                Go to {label}
+              </Text>
+            </View>
+            <Ionicons name="arrow-forward" size={18} color={colors.primary} />
+          </TouchableOpacity>
+        );
+      })()}
+
       {/* Results List */}
       {correctedQuery && (
         <View style={{ paddingHorizontal: spacing.base, paddingBottom: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Ionicons name="sparkles" size={16} color={colors.primary} />
-          <Text variant="body" color="textSecondary">
-            Did you mean{' '}
+          <Text variant="bodySmall" color="textSecondary">
+            Showing results for{' '}
             <Text
-              variant="body"
+              variant="bodySmall"
               color="primary"
-              style={{ fontWeight: 'bold', textDecorationLine: 'underline' }}
+              style={{ fontWeight: 'bold' }}
               onPress={() => {
                 cancelPendingSearch();
                 skipNextAutoSearchRef.current = true;
@@ -275,7 +320,6 @@ export default function SearchScreen() {
             >
               {correctedQuery}
             </Text>
-            ?
           </Text>
         </View>
       )}

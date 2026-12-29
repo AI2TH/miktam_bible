@@ -9,6 +9,7 @@ interface IconButtonProps {
   size?: number;
   backgroundColor?: string;
   disabled?: boolean;
+  accessibilityLabel?: string;
   style?: any;
 }
 
@@ -18,6 +19,7 @@ export function IconButton({
   size = 40,
   backgroundColor,
   disabled = false,
+  accessibilityLabel,
   style,
 }: IconButtonProps) {
   const { colors, borderRadius } = useTheme();
@@ -37,6 +39,10 @@ export function IconButton({
       onPress={handlePress}
       disabled={disabled}
       activeOpacity={0.7}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled }}
+      hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
       style={[
         styles.button,
         {

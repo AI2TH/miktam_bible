@@ -11,7 +11,7 @@ const RECORDING_OPTIONS_16KHZ_MONO: RecordingOptions = {
   extension: Platform.OS === 'ios' ? '.wav' : '.m4a',
   sampleRate: 16000,
   numberOfChannels: 1,
-  bitRate: 128000,
+  bitRate: 32000,
   android: {
     extension: '.m4a',
     outputFormat: 'mpeg4',

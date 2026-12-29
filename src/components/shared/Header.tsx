@@ -88,6 +88,7 @@ export function Header({
               onPress={handleBack}
               size={36}
               backgroundColor="transparent"
+              accessibilityLabel="Go back"
               icon={
                 <Ionicons name="arrow-back" size={22} color={colors.primary} />
               }

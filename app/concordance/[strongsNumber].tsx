@@ -16,9 +16,10 @@ import { Ionicons } from '@expo/vector-icons';
 
 export default function StrongsDetailScreen() {
   const { colors, spacing } = useTheme();
-  const { strongsNumber } = useLocalSearchParams<{ strongsNumber: string }>();
+  const { strongsNumber: rawStrongsParam } = useLocalSearchParams<{ strongsNumber: string | string[] }>();
+  const strongsNumber = (Array.isArray(rawStrongsParam) ? rawStrongsParam[0] : rawStrongsParam || '').trim().toUpperCase();
   const { navigateTo, currentVersionId } = useReaderStore();
-  const { strongsEntry, versesWithStrongs, loadingEntry, lookupStrongs, loadVersesWithStrongs } = useConcordance();
+  const { strongsEntry, versesWithStrongs, loadingEntry, loadingVerses, lookupStrongs, loadVersesWithStrongs } = useConcordance();
 
   useEffect(() => {
     if (strongsNumber) {
@@ -92,9 +93,24 @@ export default function StrongsDetailScreen() {
               <Divider style={{ marginVertical: spacing.md }} />
 
               <Text variant="bodySmall" color="textSecondary" style={{ fontWeight: 'bold' }}>
-                Occurrences list ({versesWithStrongs.length} verses):
+                {loadingVerses
+                  ? 'Loading occurrences...'
+                  : versesWithStrongs.length >= 300
+                  ? `Occurrences list (showing first 300 of ${strongsEntry.usageCount || '300+'}):`
+                  : `Occurrences list (${versesWithStrongs.length} verses):`}
               </Text>
             </Card>
+          }
+          ListEmptyComponent={
+            loadingVerses ? (
+              <View style={{ paddingVertical: 24, alignItems: 'center' }}>
+                <ActivityIndicator color={colors.primary} size="small" />
+              </View>
+            ) : (
+              <Text variant="bodySmall" color="textSecondary" style={{ textAlign: 'center', paddingVertical: 20 }}>
+                No matching verses found in your downloaded translations.
+              </Text>
+            )
           }
           renderItem={({ item }) => (
             <VerseCard

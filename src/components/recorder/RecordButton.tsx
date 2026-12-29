@@ -8,8 +8,8 @@ import Animated, {
   withSequence,
   cancelAnimation,
 } from 'react-native-reanimated';
+import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../theme';
-import { Text } from '../ui/Text';
 import * as Haptics from 'expo-haptics';
 
 interface RecordButtonProps {
@@ -35,7 +35,10 @@ export function RecordButton({ isRecording, onPress }: RecordButtonProps) {
       cancelAnimation(scale);
       scale.value = withTiming(1.0, { duration: 200 });
     }
-  }, [isRecording]);
+    return () => {
+      cancelAnimation(scale);
+    };
+  }, [isRecording, scale]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -44,7 +47,7 @@ export function RecordButton({ isRecording, onPress }: RecordButtonProps) {
   const handlePress = () => {
     try {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    } catch (e) {
+    } catch {
       // Ignore haptics errors on emulator/unsupported devices
     }
     onPress();
@@ -55,6 +58,8 @@ export function RecordButton({ isRecording, onPress }: RecordButtonProps) {
       <TouchableOpacity
         onPress={handlePress}
         activeOpacity={0.8}
+        accessibilityRole="button"
+        accessibilityLabel={isRecording ? 'Stop recording' : 'Start voice recording'}
         style={[
           styles.button,
           {
@@ -63,9 +68,11 @@ export function RecordButton({ isRecording, onPress }: RecordButtonProps) {
           },
         ]}
       >
-        <Text style={styles.icon}>
-          {isRecording ? '⏹' : '🎤'}
-        </Text>
+        <Ionicons
+          name={isRecording ? 'stop' : 'mic'}
+          size={34}
+          color={isRecording ? '#FFFFFF' : colors.textInverse}
+        />
       </TouchableOpacity>
     </Animated.View>
   );

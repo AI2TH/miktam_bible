@@ -66,9 +66,7 @@ export default function ChapterReaderScreen() {
   // Update state store with current position
   useEffect(() => {
     navigateTo(bookNumber, chapterNumber);
-    // Mark progress
-    markChapterAsRead(currentVersionId, bookNumber, chapterNumber, 10).catch(() => {});
-  }, [bookNumber, chapterNumber, navigateTo, currentVersionId]);
+  }, [bookNumber, chapterNumber, navigateTo]);
 
   // Hook layers. Load the chapter from the route: the store only catches up in
   // the effect above, after the first render.
@@ -76,6 +74,15 @@ export default function ChapterReaderScreen() {
     bookNumber,
     chapter: chapterNumber,
   });
+
+  // Dwell-gated reading tracking: only record chapter read once loaded and stayed on >= 5s
+  useEffect(() => {
+    if (loading || chapterError || verses.length === 0) return;
+    const timer = setTimeout(() => {
+      markChapterAsRead(currentVersionId, bookNumber, chapterNumber, 10).catch(() => {});
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [loading, chapterError, verses.length, currentVersionId, bookNumber, chapterNumber]);
   const { add: addBookmark, removeByVerse: removeBookmarkByVerse, bookmarks, refetch: refetchBookmarks } = useBookmarks();
   const { getNote, save: saveNote } = useNotes({ autoFetch: false });
   const { originalWords, loadOriginalWords } = useConcordance();
@@ -259,6 +266,7 @@ export default function ChapterReaderScreen() {
       refetchBookmarks();
     } catch (e) {
       console.error(e);
+      Alert.alert('Error', 'Could not remove the highlight.');
     }
     setStudySheetMode('none');
     setSelectedVerses([]);
@@ -267,10 +275,15 @@ export default function ChapterReaderScreen() {
 
   const handleSaveNote = async () => {
     if (selectedVerse === null) return;
+    const trimmed = noteContent.trim();
+    if (!trimmed) {
+      Alert.alert('Empty Note', 'Write a reflection note before saving.');
+      return;
+    }
     try {
-      await saveNote(currentVersionId, bookNumber, chapterNumber, selectedVerse, noteContent);
+      await saveNote(currentVersionId, bookNumber, chapterNumber, selectedVerse, trimmed);
       setStudySheetMode('none');
-    } catch (e) {
+    } catch {
       Alert.alert('Error', 'Failed to save the note.');
     }
   };

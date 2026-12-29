@@ -690,31 +690,45 @@ export async function setPlanChapterRead(
   seq: number,
   isRead: boolean
 ): Promise<{ dayComplete: boolean; read: number; total: number }> {
-  const db = getDatabase();
   const now = new Date().toISOString();
+  const todayKey = format(new Date(), 'yyyy-MM-dd');
+  let total = 0;
+  let read = 0;
+  let dayComplete = false;
 
-  await db.runAsync(
-    `UPDATE reading_plan_day_chapters
-     SET is_read = ?, read_at = CASE WHEN ? = 1 THEN COALESCE(read_at, ?) ELSE NULL END
-     WHERE plan_id = ? AND day_number = ? AND seq = ?`,
-    [isRead ? 1 : 0, isRead ? 1 : 0, now, planId, dayNumber, seq]
-  );
+  await runWriteTransaction(async (txDb) => {
+    await txDb.runAsync(
+      `UPDATE reading_plan_day_chapters
+       SET is_read = ?, read_at = CASE WHEN ? = 1 THEN COALESCE(read_at, ?) ELSE NULL END
+       WHERE plan_id = ? AND day_number = ? AND seq = ?`,
+      [isRead ? 1 : 0, isRead ? 1 : 0, now, planId, dayNumber, seq]
+    );
 
-  const counts = await db.getFirstAsync<{ total: number; read: number }>(
-    `SELECT COUNT(*) AS total, COALESCE(SUM(is_read), 0) AS read
-     FROM reading_plan_day_chapters WHERE plan_id = ? AND day_number = ?`,
-    [planId, dayNumber]
-  );
-  const total = counts?.total ?? 0;
-  const read = counts?.read ?? 0;
-  const dayComplete = total > 0 && read === total;
+    const counts = await txDb.getFirstAsync<{ total: number; read: number }>(
+      `SELECT COUNT(*) AS total, COALESCE(SUM(is_read), 0) AS read
+       FROM reading_plan_day_chapters WHERE plan_id = ? AND day_number = ?`,
+      [planId, dayNumber]
+    );
+    total = counts?.total ?? 0;
+    read = counts?.read ?? 0;
+    dayComplete = total > 0 && read === total;
 
-  await db.runAsync(
-    `UPDATE reading_plan_days
-     SET is_completed = ?, completed_at = CASE WHEN ? = 1 THEN COALESCE(completed_at, ?) ELSE NULL END
-     WHERE plan_id = ? AND day_number = ?`,
-    [dayComplete ? 1 : 0, dayComplete ? 1 : 0, now, planId, dayNumber]
-  );
+    await txDb.runAsync(
+      `UPDATE reading_plan_days
+       SET is_completed = ?, completed_at = CASE WHEN ? = 1 THEN COALESCE(completed_at, ?) ELSE NULL END
+       WHERE plan_id = ? AND day_number = ?`,
+      [dayComplete ? 1 : 0, dayComplete ? 1 : 0, now, planId, dayNumber]
+    );
+
+    await txDb.runAsync(
+      `UPDATE reading_plans
+       SET current_day = COALESCE(
+         (SELECT MAX(day_number) FROM reading_plan_days WHERE plan_id = ? AND scheduled_date <= ?),
+         current_day)
+       WHERE id = ?`,
+      [planId, todayKey, planId]
+    );
+  });
 
   // Re-sync reminders: a day that just became complete gets its remaining
   // reminders cancelled; partial progress updates the reminder text.

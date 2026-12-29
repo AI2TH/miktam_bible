@@ -1,8 +1,11 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import { useAudioPlayer, useAudioPlayerStatus, setAudioModeAsync } from 'expo-audio';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../theme';
+
+// Global active-playback lock so tapping Play on a second memo pauses the first
+let activePauseFn: (() => void) | null = null;
 
 interface PlayButtonProps {
   uri: string;
@@ -13,6 +16,23 @@ export function PlayButton({ uri }: PlayButtonProps) {
   const validUri = uri && uri.trim().length > 0 ? uri : null;
   const player = useAudioPlayer(validUri);
   const status = useAudioPlayerStatus(player);
+  const myPauseRef = useRef<() => void>(() => {});
+
+  myPauseRef.current = () => {
+    try {
+      player.pause();
+    } catch {
+      // Ignore disposed player
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (activePauseFn === myPauseRef.current) {
+        activePauseFn = null;
+      }
+    };
+  }, []);
 
   const handlePlayPause = async () => {
     if (!validUri) {
@@ -22,7 +42,14 @@ export function PlayButton({ uri }: PlayButtonProps) {
     try {
       if (status.playing) {
         player.pause();
+        if (activePauseFn === myPauseRef.current) {
+          activePauseFn = null;
+        }
       } else {
+        if (activePauseFn && activePauseFn !== myPauseRef.current) {
+          activePauseFn();
+        }
+        activePauseFn = myPauseRef.current;
         await setAudioModeAsync({
           allowsRecording: false,
           playsInSilentMode: true,
@@ -47,6 +74,7 @@ export function PlayButton({ uri }: PlayButtonProps) {
       onPress={handlePlayPause}
       accessibilityRole="button"
       accessibilityLabel={status.playing ? 'Pause recording' : 'Play recording'}
+      hitSlop={{ top: 5, bottom: 5, left: 5, right: 5 }}
     >
       <Ionicons name={status.playing ? 'pause' : 'play'} size={18} color={colors.textInverse} />
     </TouchableOpacity>
