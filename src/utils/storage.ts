@@ -11,13 +11,16 @@ const SETTINGS_KEYS = [
   'dailyVerseTime',
 ];
 
-// Attempt to initialize MMKV
-try {
-  const { MMKV } = require('react-native-mmkv');
-  mmkvInstance = new MMKV();
-  console.log('[Storage] MMKV successfully initialized.');
-} catch (error) {
-  console.warn('[Storage] MMKV not available, will fall back to AsyncStorage:', error);
+// Attempt to initialize MMKV (v2 requires the legacy bridge sync hook; skip cleanly on bridgeless New Arch)
+const hasBridgeSyncHook = typeof (globalThis as any).nativeCallSyncHook === 'function';
+if (hasBridgeSyncHook) {
+  try {
+    const { MMKV } = require('react-native-mmkv');
+    mmkvInstance = new MMKV();
+    console.log('[Storage] MMKV successfully initialized.');
+  } catch (error) {
+    console.warn('[Storage] MMKV not available, will fall back to AsyncStorage:', error);
+  }
 }
 
 /**

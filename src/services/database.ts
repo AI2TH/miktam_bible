@@ -146,18 +146,28 @@ function toFsPath(uri: string): string {
  */
 async function exportUserDataFromOldDatabase(userDbPath: string): Promise<boolean> {
   let old: SQLite.SQLiteDatabase | null = null;
+  let attached = false;
   try {
-    old = await SQLite.openDatabaseAsync('bible.db');
+    // Use a dedicated connection so closing it never disturbs expo-sqlite's cached main handle
+    old = await SQLite.openDatabaseAsync('bible.db', { useNewConnection: true });
+    await old.execAsync('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = OFF;');
+    // Checkpoint any leftover WAL pages from an older app version before reading
+    await old.execAsync('PRAGMA wal_checkpoint(TRUNCATE);').catch(() => {});
     await old.runAsync(`ATTACH DATABASE ? AS ${USER_SCHEMA}`, [userDbPath]);
+    attached = true;
     const copied = await exportUserDataBeforeReseed(executor(old));
     console.log('[DB] Saved user data to user.db before re-seeding:', copied);
-    await old.execAsync(`DETACH DATABASE ${USER_SCHEMA}`);
     return true;
   } catch (e) {
     console.error('[DB] Could not save user data before re-seeding:', e);
     return false;
   } finally {
-    if (old) await old.closeAsync().catch(() => {});
+    if (old && attached) {
+      await old.execAsync(`DETACH DATABASE ${USER_SCHEMA}`).catch(() => {});
+    }
+    if (old) {
+      await old.closeAsync().catch(() => {});
+    }
   }
 }
 

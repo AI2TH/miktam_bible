@@ -453,7 +453,7 @@ export default function CalendarScreen() {
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
       <Header
-        title="Calendar & Planner"
+        title="Calendar"
         rightAction={
           <TouchableOpacity
             onPress={() => setShowImportSheet(true)}
