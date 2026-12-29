@@ -249,8 +249,8 @@ export function ChapterView({
             highlightColor={highlightColor}
             isSelected={isSelected}
             fontSize={fontSize}
-            onTap={() => onVerseTap(item.verseNumber)}
-            onLongPress={() => onVerseLongPress(item.verseNumber)}
+            onTap={onVerseTap}
+            onLongPress={onVerseLongPress}
             secondaryVerse={secVerse}
             secondaryVersionAbbr={secondaryVersionAbbr}
             isDualMode={isDualMode}

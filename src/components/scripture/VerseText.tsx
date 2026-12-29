@@ -10,8 +10,8 @@ interface VerseTextProps {
   verse: Verse;
   highlightColor?: string | null;
   isSelected?: boolean;
-  onTap: () => void;
-  onLongPress: () => void;
+  onTap: (verseNumber: number) => void;
+  onLongPress: (verseNumber: number) => void;
   fontSize: number;
   secondaryVerse?: Verse | null;
   secondaryVersionAbbr?: string;
@@ -47,8 +47,8 @@ export const VerseText = React.memo(function VerseText({
   return (
     <TouchableOpacity
       activeOpacity={0.8}
-      onPress={onTap}
-      onLongPress={onLongPress}
+      onPress={() => onTap(verse.verseNumber)}
+      onLongPress={() => onLongPress(verse.verseNumber)}
       style={[
         styles.container,
         {

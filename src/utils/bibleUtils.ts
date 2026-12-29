@@ -1,4 +1,4 @@
-import { BOOK_NAMES, ABBREV_TO_BOOK_NUMBER } from './constants';
+import { BOOK_NAMES, ABBREV_TO_BOOK_NUMBER, CHAPTERS_PER_BOOK } from './constants';
 import type { VerseRef } from '../types/bible';
 import { getBookName } from './bookTranslations';
 
@@ -43,6 +43,14 @@ export function parseScriptureRef(refStr: string): VerseRef | null {
   }
 
   if (bookNumber === 0) return null;
+
+  const maxChapter = CHAPTERS_PER_BOOK[bookNumber];
+  if (!Number.isInteger(chapter) || chapter < 1 || (maxChapter && chapter > maxChapter)) {
+    return null;
+  }
+  if (!Number.isInteger(verseNumber) || verseNumber < 1) {
+    return null;
+  }
 
   return {
     bookNumber,

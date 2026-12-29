@@ -212,23 +212,9 @@ export const CREATE_TABLES_SQL = [
   `CREATE INDEX IF NOT EXISTS idx_crossref_target
     ON cross_references(target_book, target_chapter, target_verse_start)`,
 
+  // User data tables (notes, bookmarks, plans, recordings, verse_calendar, ...)
+  // live exclusively in user.db; see src/database/userSchema.ts.
   // =============================================
-  // CALENDAR VERSES (Bible content, may ship in the seed)
-  // User data tables (notes, bookmarks, plans, recordings, ...) live in
-  // user.db; see src/database/userSchema.ts.
-  // =============================================
-
-  `CREATE TABLE IF NOT EXISTS verse_calendar (
-    id              TEXT PRIMARY KEY,
-    source          TEXT DEFAULT 'system',
-    version_id      TEXT NOT NULL DEFAULT 'kjv',
-    book_number     INTEGER NOT NULL,
-    chapter         INTEGER NOT NULL,
-    verse_number    INTEGER NOT NULL,
-    calendar_type   TEXT NOT NULL CHECK(calendar_type IN ('daily','monthly','yearly')),
-    target_date     TEXT NOT NULL,
-    created_at      TEXT DEFAULT (datetime('now'))
-  )`,
 
   `CREATE TABLE IF NOT EXISTS ai_models (
     id              TEXT PRIMARY KEY,

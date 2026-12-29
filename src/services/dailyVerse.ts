@@ -32,7 +32,7 @@ export const DAILY_VERSE_OFF = 'off';
 
 /**
  * The daily verse time from the stored setting ('dailyVerseTime'):
- * - nothing stored (new install, or upgraded without ever choosing): the 12:00 AM default;
+ * - nothing stored (new install, or upgraded without ever choosing): the 8:00 AM default;
  * - 'off' (or '' as written by an earlier build of this change): off, the user turned it off;
  * - a valid 'HH:mm': the user's own time, kept as is.
  * Anything else falls back to the default.

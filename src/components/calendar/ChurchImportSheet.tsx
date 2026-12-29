@@ -46,6 +46,26 @@ function formatLastSynced(iso?: string): string {
   });
 }
 
+const FETCH_TIMEOUT_MS = 10000;
+
+async function fetchWithTimeout(targetUrl: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(targetUrl, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function formatImportSummary(summary: ChurchImportSummary): string {
+  const parts: string[] = [];
+  if (summary.eventsAdded > 0) parts.push(`+${summary.eventsAdded} events`);
+  if (summary.todosAdded > 0) parts.push(`+${summary.todosAdded} tasks`);
+  if (summary.promisesSaved > 0) parts.push(`${summary.promisesSaved} promises`);
+  return parts.length > 0 ? parts.join(', ') : 'Up to date';
+}
+
 export function ChurchImportSheet({ defaultYear, onImported, onSynced }: ChurchImportSheetProps) {
   const { colors, spacing, borderRadius } = useTheme();
   const [url, setUrl] = useState(DEFAULT_CHURCH_SHEET_URL);
@@ -87,7 +107,7 @@ export function ChurchImportSheet({ defaultYear, onImported, onSynced }: ChurchI
   };
 
   const fetchCsvAndPreview = async (csvUrl: string, churchHint?: string, gid?: string) => {
-    const response = await fetch(csvUrl);
+    const response = await fetchWithTimeout(csvUrl);
     if (!response.ok) {
       setError(
         `Could not download sheet (HTTP ${response.status}). Make sure sharing is set to "Anyone with the link can view".`
@@ -161,7 +181,7 @@ export function ChurchImportSheet({ defaultYear, onImported, onSynced }: ChurchI
         // Otherwise discover all church tabs in the spreadsheet
         const htmlViewUrl = buildGoogleSheetHtmlViewUrl(trimmed);
         if (htmlViewUrl) {
-          const htmlRes = await fetch(htmlViewUrl);
+          const htmlRes = await fetchWithTimeout(htmlViewUrl);
           if (htmlRes.ok) {
             const html = await htmlRes.text();
             const discovered = parseGoogleSheetTabs(html);
@@ -259,10 +279,7 @@ export function ChurchImportSheet({ defaultYear, onImported, onSynced }: ChurchI
           gid: activeGid,
           churchName: preview.churchName,
           lastSyncedAt: new Date().toISOString(),
-          lastAddedSummary:
-            summary.eventsAdded > 0 || summary.todosAdded > 0 || summary.promisesSaved > 0
-              ? `+${summary.eventsAdded} events, ${summary.promisesSaved} promises`
-              : 'Up to date',
+          lastAddedSummary: formatImportSummary(summary),
         });
         setSubscriptions(nextList);
       }

@@ -10,7 +10,7 @@ interface SettingsState {
   themeMode: 'light' | 'dark' | 'system';
   preferredVersion: string;
   preferredLanguage: string;
-  /** 'HH:mm' for the daily verse notification (12:00 AM by default); null means the user turned it off */
+  /** 'HH:mm' for the daily verse notification (8:00 AM by default); null means the user turned it off */
   dailyVerseTime: string | null;
 
   setThemeMode: (mode: 'light' | 'dark' | 'system') => void;
@@ -41,7 +41,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   },
   setDailyVerseTime: (time) => {
     // An explicit choice is stored ('HH:mm' or 'off') so it survives upgrades;
-    // nothing stored means the user never chose and gets the 12:00 AM default.
+    // nothing stored means the user never chose and gets the 8:00 AM default.
     storage.set('dailyVerseTime', dailyVerseSettingValue(time));
     set({ dailyVerseTime: time || null });
   },
@@ -56,7 +56,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
         themeMode: mode || 'system',
         preferredVersion: version || 'kjv',
         preferredLanguage: lang || 'en',
-        // Upgrade path: users who never chose get the 12:00 AM default turned on
+        // Upgrade path: users who never chose get the 8:00 AM default turned on
         dailyVerseTime: resolveDailyVerseTime(dailyVerseTime),
       });
       console.log('[SettingsStore] Settings successfully hydrated from storage');

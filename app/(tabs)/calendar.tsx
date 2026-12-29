@@ -670,7 +670,11 @@ export default function CalendarScreen() {
             </View>
             {selectedDate !== todayStr && (
               <TouchableOpacity
-                onPress={() => setSelectedDate(todayStr)}
+                onPress={() => {
+                  const now = new Date();
+                  setVisibleMonth(startOfMonth(now));
+                  setSelectedDate(format(now, 'yyyy-MM-dd'));
+                }}
                 style={[
                   styles.todayChip,
                   { backgroundColor: colors.surface, borderColor: colors.border },

@@ -487,16 +487,16 @@ async function downloadRemoteDbToTemp(
 async function ensureVersionRecord(
   versionId: string,
   name: string,
-  language: string
+  language: string,
+  executor: Pick<ReturnType<typeof getDatabase>, 'getFirstAsync' | 'runAsync'> = getDatabase()
 ): Promise<void> {
-  const db = getDatabase();
   const normVersion = versionId.toLowerCase().trim();
-  const existing = await db.getFirstAsync<{ id: string }>(
+  const existing = await executor.getFirstAsync<{ id: string }>(
     'SELECT id FROM bible_versions WHERE LOWER(id) = ?',
     [normVersion]
   );
   if (!existing) {
-    await db.runAsync(
+    await executor.runAsync(
       `INSERT INTO bible_versions (id, name, language, is_downloaded, download_date, total_size_mb) VALUES (?, ?, ?, 0, datetime('now'), 0)`,
       [normVersion, name, language]
     );
@@ -516,7 +516,6 @@ async function installRomanizedEdition(
   const db = getDatabase();
 
   let tempFileUri: string | null = null;
-  let attached = false;
 
   try {
     const localCountRow = await db.getFirstAsync<{ count: number }>(
@@ -559,7 +558,6 @@ async function installRomanizedEdition(
       await withTempAttachLock(async () => {
         const cleanPath = decodeURI(tempFileUri!).replace(/^file:\/\//, '');
         await db.runAsync('ATTACH DATABASE ? AS temp_src', [cleanPath]);
-        attached = true;
         try {
           srcBooks = await db.getAllAsync<any>(
             'SELECT book_number, name, abbreviation, testament, total_chapters FROM temp_src.books ORDER BY book_number'
@@ -568,7 +566,6 @@ async function installRomanizedEdition(
             'SELECT book_number, chapter, verse_number, text FROM temp_src.verses ORDER BY book_number, chapter, verse_number'
           );
         } finally {
-          attached = false;
           await db.runAsync('DETACH DATABASE temp_src').catch(() => {});
         }
       });
@@ -578,7 +575,6 @@ async function installRomanizedEdition(
       throw new Error(`No source verses found in ${spec.baseVersionId} to Romanize.`);
     }
 
-    await ensureVersionRecord(normVersion, spec.name, 'rom');
     report('parsing', 60, `Transliterating ${srcVerses.length.toLocaleString()} verses to English letters...`);
 
     const canonicalByNum = new Map(CANONICAL_BOOKS.map((b) => [b.bookNumber, b]));
@@ -616,6 +612,7 @@ async function installRomanizedEdition(
     const totalBatches = Math.ceil(romanVerses.length / BATCH_SIZE);
 
     await runWriteTransaction(async (txDb) => {
+      await ensureVersionRecord(normVersion, spec.name, 'rom', txDb);
       await txDb.runAsync('DELETE FROM verses WHERE LOWER(version_id) = ?', [normVersion]);
       await txDb.runAsync('DELETE FROM books WHERE LOWER(version_id) = ?', [normVersion]);
 
@@ -660,9 +657,6 @@ async function installRomanizedEdition(
     report('completed', 100, `${spec.name} is ready offline!`);
     return true;
   } finally {
-    if (attached) {
-      await db.execAsync('DETACH DATABASE temp_src;').catch(() => {});
-    }
     if (tempFileUri) {
       await FileSystem.deleteAsync(tempFileUri, { idempotent: true }).catch(() => {});
     }
@@ -703,10 +697,9 @@ async function downloadViaDatabaseAttach(
           throw new Error(`The remote translation file for ${normVersion} contains 0 scripture verses.`);
         }
 
-        // Ensure version record exists before inserting books and verses to satisfy foreign keys
-        await ensureVersionRecord(normVersion, downloadedFileName, catalogLang);
-
         await runWriteTransaction(async (txDb) => {
+          // Ensure version record exists before inserting books and verses to satisfy foreign keys
+          await ensureVersionRecord(normVersion, downloadedFileName, catalogLang, txDb);
           // Remove any previous partial data
           await txDb.runAsync('DELETE FROM verses WHERE LOWER(version_id) = ?', [normVersion]);
           await txDb.runAsync('DELETE FROM books WHERE LOWER(version_id) = ?', [normVersion]);

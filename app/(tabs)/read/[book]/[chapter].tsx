@@ -163,8 +163,8 @@ export default function ChapterReaderScreen() {
 
   const noteLookupRef = React.useRef(0);
 
-  // Handle multi-verse selection on tap
-  const handleVerseTap = (verseNumber: number) => {
+  // Handle multi-verse selection on tap (stable ref for React.memo on VerseText)
+  const handleVerseTap = useCallback((verseNumber: number) => {
     setSelectedVerses((prev) => {
       let next: number[];
       if (prev.includes(verseNumber)) {
@@ -175,7 +175,7 @@ export default function ChapterReaderScreen() {
       setSelectedVerse(next.length > 0 ? next[0] : null);
       return next;
     });
-  };
+  }, []);
 
   const loadNoteForVerse = useCallback(async (verseNumber: number) => {
     const reqId = ++noteLookupRef.current;
@@ -192,7 +192,7 @@ export default function ChapterReaderScreen() {
     }
   }, [bookNumber, chapterNumber, getNote]);
 
-  const handleVerseLongPress = async (verseNumber: number) => {
+  const handleVerseLongPress = useCallback(async (verseNumber: number) => {
     setSelectedVerses((prev) => {
       if (prev.includes(verseNumber)) return prev;
       return [...prev, verseNumber].sort((a, b) => a - b);
@@ -200,7 +200,7 @@ export default function ChapterReaderScreen() {
     setSelectedVerse(verseNumber);
     setStudySheetMode('actions');
     await loadNoteForVerse(verseNumber);
-  };
+  }, [loadNoteForVerse]);
 
   const handleShareSelected = async () => {
     if (selectedVerses.length === 0) return;

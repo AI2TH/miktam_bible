@@ -85,7 +85,8 @@ export function ChurchMeetingPlanner({
   const handleOpenEdit = (ev: CalendarEvent) => {
     setEditingEventId(ev.id);
     setTitle(ev.title);
-    setTime(ev.eventTime || '10:00 AM');
+    // Preserve empty time on timeless events instead of forcing 10:00 AM
+    setTime(ev.eventTime || '');
     setLocation(ev.location || '');
     setNotes(ev.notes || '');
     setReminder(ev.reminderEnabled);
@@ -280,7 +281,9 @@ export function ChurchMeetingPlanner({
             ]}
           >
             <View style={[styles.modalHeader, { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }]}>
-              <Text variant="h2" style={{ flex: 1, marginRight: 8 }}>Schedule Church Meeting</Text>
+              <Text variant="h2" style={{ flex: 1, marginRight: 8 }}>
+                {editingEventId ? 'Edit Church Meeting' : 'Schedule Church Meeting'}
+              </Text>
               <TouchableOpacity onPress={handleCloseModal}>
                 <Ionicons name="close" size={24} color={colors.textSecondary} />
               </TouchableOpacity>
@@ -435,7 +438,7 @@ export function ChurchMeetingPlanner({
                 style={{ flex: 1 }}
               />
               <Button
-                label="Save Meeting"
+                label={editingEventId ? 'Update Meeting' : 'Save Meeting'}
                 onPress={handleSave}
                 variant="primary"
                 style={{ flex: 1 }}

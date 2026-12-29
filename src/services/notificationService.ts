@@ -94,25 +94,27 @@ export async function requestNotificationPermissions(): Promise<boolean> {
 
 /**
  * Schedule the daily verse notification: exactly one per day, at `time`
- * (12:00 AM by default, see resolveDailyVerseTime), for the next
- * DAILY_VERSE_WINDOW_DAYS days. Each carries that date's verse and reference,
- * the same date-seeded pick the Home screen shows, in the given translation
- * (falling back to KJV). With `time` null (turned off by the user), every
- * daily verse notification is cancelled.
- *
- * Re-run whenever Home opens or the translation or time changes; it keeps
- * notifications whose text is unchanged and replaces the rest. The old
- * repeating midnight "fallback" notification is cancelled.
+ * (8:00 AM by default, see resolveDailyVerseTime), for the next
+ * DAILY_VERSE_WINDOW_DAYS days. Pass `{ prompt: true }` when the user
+ * explicitly saves a reminder time so brand-new installs see the OS prompt.
  */
-export function scheduleDailyVotdNotification(versionId: string | undefined, time: string | null): Promise<void> {
-  const run = votdQueue.then(() => scheduleDailyVotdNow(versionId, time));
+export function scheduleDailyVotdNotification(
+  versionId: string | undefined,
+  time: string | null,
+  options?: { prompt?: boolean }
+): Promise<void> {
+  const run = votdQueue.then(() => scheduleDailyVotdNow(versionId, time, options?.prompt === true));
   votdQueue = run.catch(() => {});
   return run;
 }
 
 let votdQueue: Promise<void> = Promise.resolve();
 
-async function scheduleDailyVotdNow(versionId: string | undefined, time: string | null): Promise<void> {
+async function scheduleDailyVotdNow(
+  versionId: string | undefined,
+  time: string | null,
+  promptForPermission: boolean
+): Promise<void> {
   if (Platform.OS === 'web') return;
 
   try {
@@ -122,8 +124,10 @@ async function scheduleDailyVotdNow(versionId: string | undefined, time: string 
       return;
     }
 
-    // Check silently here — prompting happens explicitly when users enable a reminder in UI
-    if (!(await hasNotificationPermission())) return;
+    const granted = promptForPermission
+      ? await requestNotificationPermissions()
+      : await hasNotificationPermission();
+    if (!granted) return;
 
     const normVer = (versionId || 'kjv').toLowerCase().trim();
     const plannedIds = new Set(planned.map((p) => p.id));
@@ -200,15 +204,21 @@ export async function cancelVotdNotifications(): Promise<void> {
  * changes, when the planner opens and at app start. Calls run one at a time so
  * a slower, older sync can never re-add reminders a newer one removed.
  */
-export function syncReadingPlanNotification(planId?: string): Promise<void> {
-  const run = syncQueue.then(() => syncReadingPlanNotificationNow(planId));
+export function syncReadingPlanNotification(
+  planId?: string,
+  options?: { prompt?: boolean }
+): Promise<void> {
+  const run = syncQueue.then(() => syncReadingPlanNotificationNow(planId, options?.prompt === true));
   syncQueue = run.catch(() => {});
   return run;
 }
 
 let syncQueue: Promise<void> = Promise.resolve();
 
-async function syncReadingPlanNotificationNow(planId?: string): Promise<void> {
+async function syncReadingPlanNotificationNow(
+  planId?: string,
+  promptForPermission: boolean = false
+): Promise<void> {
   if (Platform.OS === 'web') return;
 
   try {
@@ -238,7 +248,10 @@ async function syncReadingPlanNotificationNow(planId?: string): Promise<void> {
       for (const n of scheduled) await Notifications.cancelScheduledNotificationAsync(n.id);
       return;
     }
-    if (!(await hasNotificationPermission())) return;
+    const granted = promptForPermission
+      ? await requestNotificationPermissions()
+      : await hasNotificationPermission();
+    if (!granted) return;
 
     // 2. Every day of the plan with its chapter progress
     const rows = await db.getAllAsync<any>(PLAN_DAYS_WITH_PROGRESS_SQL, [plan.id]);

@@ -264,6 +264,10 @@ export default function SearchScreen() {
         return (
           <TouchableOpacity
             onPress={() => {
+              cancelPendingSearch();
+              if (searchVersionId !== 'all') {
+                setVersion(searchVersionId);
+              }
               navigateTo(ref.bookNumber, ref.chapter);
               router.push({
                 pathname: '/(tabs)/read/[book]/[chapter]',

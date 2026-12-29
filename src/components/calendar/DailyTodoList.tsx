@@ -113,70 +113,86 @@ export function DailyTodoList({
               },
             ]}
           >
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => onToggleTodo(item.id, !item.isCompleted)}
-              style={styles.checkboxTouch}
-            >
-              <Ionicons
-                name={item.isCompleted ? 'checkmark-circle' : 'ellipse-outline'}
-                size={22}
-                color={item.isCompleted ? '#4E9F3D' : colors.textTertiary}
-              />
-              <Text
-                variant="body"
-                style={[
-                  styles.todoText,
-                  item.isCompleted && {
-                    textDecorationLine: 'line-through',
-                    color: colors.textTertiary,
-                  },
-                ]}
-              >
-                {item.title}
-              </Text>
-            </TouchableOpacity>
-
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              {onUpdateTodo && editingId === item.id ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <TextInput
-                    value={editingText}
-                    onChangeText={setEditingText}
+            {onUpdateTodo && editingId === item.id ? (
+              <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <TextInput
+                  value={editingText}
+                  onChangeText={setEditingText}
+                  style={[
+                    styles.input,
+                    {
+                      paddingHorizontal: 10,
+                      paddingVertical: 4,
+                      backgroundColor: colors.background,
+                      borderColor: colors.primary,
+                      borderRadius: borderRadius.md,
+                      color: colors.textPrimary,
+                    },
+                  ]}
+                  autoFocus
+                  returnKeyType="done"
+                  onSubmitEditing={async () => {
+                    const trimmed = editingText.trim();
+                    if (!trimmed) return;
+                    try {
+                      await onUpdateTodo(item.id, trimmed);
+                      setEditingId(null);
+                    } catch {
+                      // Keep editing open so user does not lose their text
+                    }
+                  }}
+                />
+                <TouchableOpacity
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  onPress={async () => {
+                    const trimmed = editingText.trim();
+                    if (!trimmed) return;
+                    try {
+                      await onUpdateTodo(item.id, trimmed);
+                      setEditingId(null);
+                    } catch {
+                      // Keep editing open so user does not lose their text
+                    }
+                  }}
+                  accessibilityLabel="Save edited task"
+                >
+                  <Ionicons name="checkmark" size={20} color={colors.primary} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  onPress={() => setEditingId(null)}
+                  accessibilityLabel="Cancel edit"
+                >
+                  <Ionicons name="close" size={20} color={colors.textTertiary} />
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <>
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => onToggleTodo(item.id, !item.isCompleted)}
+                  style={styles.checkboxTouch}
+                >
+                  <Ionicons
+                    name={item.isCompleted ? 'checkmark-circle' : 'ellipse-outline'}
+                    size={22}
+                    color={item.isCompleted ? '#4E9F3D' : colors.textTertiary}
+                  />
+                  <Text
+                    variant="body"
                     style={[
-                      styles.input,
-                      {
-                        minWidth: 110,
-                        paddingVertical: 4,
-                        backgroundColor: colors.background,
-                        borderColor: colors.primary,
-                        color: colors.textPrimary,
+                      styles.todoText,
+                      item.isCompleted && {
+                        textDecorationLine: 'line-through',
+                        color: colors.textTertiary,
                       },
                     ]}
-                    autoFocus
-                    returnKeyType="done"
-                    onSubmitEditing={async () => {
-                      const trimmed = editingText.trim();
-                      if (trimmed) await onUpdateTodo(item.id, trimmed);
-                      setEditingId(null);
-                    }}
-                  />
-                  <TouchableOpacity
-                    onPress={async () => {
-                      const trimmed = editingText.trim();
-                      if (trimmed) await onUpdateTodo(item.id, trimmed);
-                      setEditingId(null);
-                    }}
-                    accessibilityLabel="Save edited task"
                   >
-                    <Ionicons name="checkmark" size={18} color={colors.primary} />
-                  </TouchableOpacity>
-                  <TouchableOpacity onPress={() => setEditingId(null)} accessibilityLabel="Cancel edit">
-                    <Ionicons name="close" size={18} color={colors.textTertiary} />
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                <>
+                    {item.title}
+                  </Text>
+                </TouchableOpacity>
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <View
                     style={[
                       styles.statusBadge,
@@ -217,9 +233,9 @@ export function DailyTodoList({
                   >
                     <Ionicons name="trash-outline" size={17} color={colors.textTertiary} />
                   </TouchableOpacity>
-                </>
-              )}
-            </View>
+                </View>
+              </>
+            )}
           </View>
         ))}
       </View>

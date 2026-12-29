@@ -25,19 +25,26 @@ export function PlayButton({ uri }: PlayButtonProps) {
   const validUri = uri && uri.trim().length > 0 ? uri : null;
   const player = useAudioPlayer(validUri);
   const status = useAudioPlayerStatus(player);
-  const myPauseRef = useRef<() => void>(() => {});
+  const playerRef = useRef(player);
+  playerRef.current = player;
 
-  myPauseRef.current = () => {
-    try {
-      player.pause();
-    } catch {
-      // Ignore disposed player
-    }
-  };
+  // Stable pause callback identity across re-renders caused by useAudioPlayerStatus
+  const myPauseRef = useRef<(() => void) | null>(null);
+  if (myPauseRef.current === null) {
+    myPauseRef.current = () => {
+      try {
+        playerRef.current.pause();
+      } catch {
+        // Ignore disposed player
+      }
+    };
+  }
 
   useEffect(() => {
+    const pauseFn = myPauseRef.current;
     return () => {
-      if (activePauseFn === myPauseRef.current) {
+      if (pauseFn && activePauseFn === pauseFn) {
+        pauseFn();
         activePauseFn = null;
       }
     };
@@ -48,30 +55,36 @@ export function PlayButton({ uri }: PlayButtonProps) {
       Alert.alert('Audio Unavailable', 'This recording has no saved audio file.');
       return;
     }
+    const myPause = myPauseRef.current!;
     try {
       if (status.playing) {
         player.pause();
-        if (activePauseFn === myPauseRef.current) {
+        if (activePauseFn === myPause) {
           activePauseFn = null;
         }
       } else {
-        if (activePauseFn && activePauseFn !== myPauseRef.current) {
+        if (activePauseFn && activePauseFn !== myPause) {
           activePauseFn();
         }
-        activePauseFn = myPauseRef.current;
+        activePauseFn = myPause;
         await setAudioModeAsync({
           allowsRecording: false,
           playsInSilentMode: true,
         }).catch(() => {});
+        // Guard against another memo starting while awaiting audio mode setup
+        if (activePauseFn !== myPause) return;
+
         const atEnd =
           status.didJustFinish ||
           (status.duration > 0 && status.currentTime >= status.duration - 0.15);
         if (atEnd) {
           await player.seekTo(0);
+          if (activePauseFn !== myPause) return;
         }
         player.play();
       }
     } catch (e) {
+      if (activePauseFn === myPause) activePauseFn = null;
       console.warn('[PlayButton] Playback error:', e);
       Alert.alert('Playback Error', 'Could not play this audio recording.');
     }

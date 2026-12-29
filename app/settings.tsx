@@ -84,17 +84,38 @@ export default function SettingsScreen() {
     }
     setExporting(true);
     try {
-      const [notes, bookmarks, todos, events, plans] = await Promise.all([
+      const db = getDatabase();
+      const [
+        notes,
+        bookmarks,
+        todos,
+        events,
+        plans,
+        planDays,
+        planDayChapters,
+        readingProgress,
+        verseCalendar,
+        recordings,
+        profile,
+        churchSubscriptions,
+      ] = await Promise.all([
         getAllNotes().catch(() => []),
         getAllBookmarks().catch(() => []),
-        getDatabase().getAllAsync('SELECT * FROM calendar_todos').catch(() => []),
-        getDatabase().getAllAsync('SELECT * FROM calendar_events').catch(() => []),
-        getDatabase().getAllAsync('SELECT * FROM reading_plans').catch(() => []),
+        db.getAllAsync('SELECT * FROM calendar_todos').catch(() => []),
+        db.getAllAsync('SELECT * FROM calendar_events').catch(() => []),
+        db.getAllAsync('SELECT * FROM reading_plans').catch(() => []),
+        db.getAllAsync('SELECT * FROM reading_plan_days').catch(() => []),
+        db.getAllAsync('SELECT * FROM reading_plan_day_chapters').catch(() => []),
+        db.getAllAsync('SELECT * FROM reading_progress').catch(() => []),
+        db.getAllAsync('SELECT * FROM verse_calendar').catch(() => []),
+        db.getAllAsync('SELECT * FROM recordings').catch(() => []),
+        db.getAllAsync('SELECT * FROM profile').catch(() => []),
+        getChurchCalendarSubscriptions().catch(() => []),
       ]);
       const backupPayload = JSON.stringify(
         {
           app: 'Miktam Bible',
-          version: Constants.expoConfig?.version || '1.2.7',
+          version: Constants.expoConfig?.version || '1.2.9',
           exportedAt: new Date().toISOString(),
           highlightLabels: labels,
           notes,
@@ -102,6 +123,13 @@ export default function SettingsScreen() {
           calendarTodos: todos,
           calendarEvents: events,
           readingPlans: plans,
+          readingPlanDays: planDays,
+          readingPlanDayChapters: planDayChapters,
+          readingProgress,
+          verseCalendar,
+          recordings,
+          profile,
+          churchCalendarSubscriptions: churchSubscriptions,
         },
         null,
         2
@@ -121,7 +149,7 @@ export default function SettingsScreen() {
     { id: 'dark', label: 'Dark', icon: 'moon-outline' },
   ];
 
-  const appVersion = Constants.expoConfig?.version || '1.2.7';
+  const appVersion = Constants.expoConfig?.version || '1.2.9';
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
@@ -199,17 +227,47 @@ export default function SettingsScreen() {
           <View style={styles.settingRow}>
             <View style={{ flex: 1 }}>
               <Text variant="bodySmall" style={{ fontWeight: '600' }}>System Permission</Text>
-              <Text variant="caption" color={notifStatus === 'granted' ? 'success' : 'error'}>
-                {notifStatus === 'granted' ? 'Allowed' : notifStatus === 'denied' ? 'Blocked — reminders will not show' : notifStatus}
+              <Text
+                variant="caption"
+                color={
+                  notifStatus === 'granted'
+                    ? 'success'
+                    : notifStatus === 'denied'
+                      ? 'error'
+                      : 'textSecondary'
+                }
+              >
+                {notifStatus === 'granted'
+                  ? 'Allowed'
+                  : notifStatus === 'denied'
+                    ? 'Blocked — reminders will not show'
+                    : notifStatus === 'undetermined'
+                      ? 'Not set'
+                      : notifStatus === 'checking'
+                        ? 'Checking...'
+                        : notifStatus}
               </Text>
             </View>
-            {notifStatus !== 'granted' && (
+            {notifStatus === 'undetermined' ? (
+              <Button
+                label="Grant Permission"
+                variant="outline"
+                onPress={guarded('Settings', async () => {
+                  const granted = await requestNotificationPermissions();
+                  setNotifStatus(granted ? 'granted' : 'denied');
+                }, 'Could not request notification permission.')}
+              />
+            ) : notifStatus === 'denied' ? (
               <Button
                 label="Open Settings"
                 variant="outline"
-                onPress={() => Linking.openSettings()}
+                onPress={() =>
+                  Linking.openSettings().catch(() =>
+                    Alert.alert('Unable to Open Settings', 'Please open Android Settings and enable notifications for Miktam Bible.')
+                  )
+                }
               />
-            )}
+            ) : null}
           </View>
           <View style={[styles.settingRow, { borderTopColor: colors.border, paddingTop: 10 }]}>
             <View style={{ flex: 1 }}>
@@ -324,7 +382,11 @@ export default function SettingsScreen() {
           </Text>
           <View style={{ gap: 6, marginTop: 8 }}>
             <TouchableOpacity
-              onPress={() => Linking.openURL('https://ai2th.github.io/privacy.html')}
+              onPress={() =>
+                Linking.openURL('https://ai2th.github.io/privacy.html').catch(() =>
+                  Alert.alert('Could Not Open Link', 'Please visit https://ai2th.github.io/privacy.html in your browser.')
+                )
+              }
               style={styles.linkRow}
               accessibilityRole="link"
             >
@@ -332,7 +394,11 @@ export default function SettingsScreen() {
               <Text variant="bodySmall" color="primary" style={{ fontWeight: '600' }}>Privacy Policy</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              onPress={() => Linking.openURL('mailto:ai2thc@gmail.com?subject=Miktam%20Bible%20Feedback')}
+              onPress={() =>
+                Linking.openURL('mailto:ai2thc@gmail.com?subject=Miktam%20Bible%20Feedback').catch(() =>
+                  Alert.alert('No Email App Found', 'You can reach us at ai2thc@gmail.com.')
+                )
+              }
               style={styles.linkRow}
               accessibilityRole="link"
             >

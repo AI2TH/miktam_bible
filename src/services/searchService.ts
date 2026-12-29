@@ -63,14 +63,46 @@ const SYNONYMS: Record<string, string[]> = {
   'god': ['god', 'lord', 'jehovah', 'father']
 };
 
-function buildSnippet(cleanText: string, maxLen = 170): string {
-  if (cleanText.length <= maxLen) return cleanText;
-  const cut = cleanText.slice(0, maxLen);
-  const lastSpace = cut.lastIndexOf(' ');
-  return `${(lastSpace > 80 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function toSearchResult(r: any, fallbackVersion: string): SearchResult {
+function buildSnippet(cleanText: string, words: string[] = [], maxLen = 170): string {
+  const validWords = words.map((w) => w.trim()).filter((w) => w.length >= 2);
+  let start = 0;
+  if (cleanText.length > maxLen && validWords.length > 0) {
+    const lower = cleanText.toLowerCase();
+    let firstHit = -1;
+    for (const w of validWords) {
+      const idx = lower.indexOf(w.toLowerCase());
+      if (idx !== -1 && (firstHit === -1 || idx < firstHit)) firstHit = idx;
+    }
+    if (firstHit > maxLen - 40) {
+      start = Math.max(0, firstHit - 50);
+      const nextSpace = cleanText.indexOf(' ', start);
+      if (nextSpace !== -1 && nextSpace < firstHit) start = nextSpace + 1;
+    }
+  }
+  const sliced = cleanText.slice(start);
+  let windowText = sliced;
+  let suffix = '';
+  if (sliced.length > maxLen) {
+    const cut = sliced.slice(0, maxLen);
+    const lastSpace = cut.lastIndexOf(' ');
+    windowText = (lastSpace > 80 ? cut.slice(0, lastSpace) : cut).trimEnd();
+    suffix = '…';
+  }
+  const prefix = start > 0 ? '…' : '';
+  let out = `${prefix}${windowText}${suffix}`;
+  if (validWords.length > 0) {
+    const sorted = [...new Set(validWords)].sort((a, b) => b.length - a.length);
+    const pattern = new RegExp(`\\b(${sorted.map(escapeRegex).join('|')})`, 'gi');
+    out = out.replace(pattern, '<b>$1</b>');
+  }
+  return out;
+}
+
+function toSearchResult(r: any, fallbackVersion: string, words: string[] = []): SearchResult {
   const cleanText = cleanVerseText(r.text);
   const resVer = (r.version_id || fallbackVersion || 'kjv').toLowerCase();
   return {
@@ -84,7 +116,7 @@ function toSearchResult(r: any, fallbackVersion: string): SearchResult {
     },
     bookName: getBookName(r.book_number, resVer) || BOOK_NAMES[r.book_number] || `Book ${r.book_number}`,
     score: Math.abs(r.rank || 0),
-    snippet: buildSnippet(cleanText),
+    snippet: buildSnippet(cleanText, words),
     source: 'fts' as const,
   };
 }
@@ -113,20 +145,21 @@ async function searchAllDownloadedFts(
     [ftsQuery, limit + 1, offset]
   );
 
-  // Use OR fallback consistently across pages (not just offset === 0) so pagination never cuts off early
+  // Use OR fallback consistently across pages (SELECT 1 LIMIT 1 avoids full COUNT(*) scan)
   if (rows.length === 0 && words.length > 1) {
-    const andCountRow = offset > 0
-      ? await db.getFirstAsync<{ count: number }>(
-          `SELECT COUNT(*) AS count
+    const hasAndMatch = offset > 0
+      ? await db.getFirstAsync<{ ok: number }>(
+          `SELECT 1 AS ok
            FROM verses_fts f
            JOIN verses v ON v.id = f.rowid
            WHERE f.verses_fts MATCH ?
              AND v.book_number <= 66
-             AND (LOWER(v.version_id) = 'kjv' OR LOWER(v.version_id) IN (SELECT LOWER(id) FROM bible_versions WHERE is_downloaded = 1))`,
+             AND (LOWER(v.version_id) = 'kjv' OR LOWER(v.version_id) IN (SELECT LOWER(id) FROM bible_versions WHERE is_downloaded = 1))
+           LIMIT 1`,
           [ftsQuery]
         )
-      : { count: 0 };
-    if ((andCountRow?.count ?? 0) === 0) {
+      : null;
+    if (!hasAndMatch) {
       rows = await db.getAllAsync<any>(
         `SELECT v.id, v.version_id, v.book_number, v.chapter, v.verse_number, v.text, f.rank
          FROM verses_fts f
@@ -142,7 +175,7 @@ async function searchAllDownloadedFts(
   }
 
   const page = toPage(rows, limit);
-  return { results: page.rows.map((r) => toSearchResult(r, r.version_id)), hasMore: page.hasMore };
+  return { results: page.rows.map((r) => toSearchResult(r, r.version_id, words)), hasMore: page.hasMore };
 }
 
 async function searchLikeFallback(
@@ -254,7 +287,7 @@ export async function searchVersesPage(
   if (normVersion === 'all') {
     try {
       const ftsPage = await searchAllDownloadedFts(words, limit, offset);
-      if (ftsPage.results.length > 0 || offset > 0) return ftsPage;
+      if (ftsPage.results.length > 0) return ftsPage;
     } catch (e) {
       console.warn('[Search] All-versions FTS failed, trying prefix/LIKE fallback:', e);
     }
@@ -275,7 +308,7 @@ export async function searchVersesPage(
     const rows = await db.getAllAsync<any>(built.sql, built.params);
     if (rows.length > 0) {
       const page = toPage(rows, limit);
-      return { results: page.rows.map((r) => toSearchResult(r, normVersion)), hasMore: page.hasMore };
+      return { results: page.rows.map((r) => toSearchResult(r, normVersion, words)), hasMore: page.hasMore };
     }
   } catch (e) {
     console.warn('[Search] Ranked FTS search failed, falling back:', e);

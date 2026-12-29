@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Stack, router } from 'expo-router';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
@@ -34,6 +34,8 @@ export default function RootLayout() {
 
   const [initError, setInitError] = useState<string | null>(null);
   const { isDark } = useTheme();
+  const lastHandledNotifRef = useRef<string | null>(null);
+  const lastResumeSyncRef = useRef<number>(0);
 
   useEffect(() => {
     console.log('[RootLayout] Initializing database and storage...');
@@ -42,16 +44,18 @@ export default function RootLayout() {
         await initSafeStorage();
         useSettingsStore.getState().hydrate();
         useHighlightLabelsStore.getState().hydrate().catch(() => {});
-        useReaderStore.getState().hydrateReaderState().catch(() => {});
+        await useReaderStore.getState().hydrateReaderState().catch(() => {});
         await initDatabase();
         initNotificationChannels().catch(() => {});
         // Reminders are pre-scheduled a few days ahead; top them up on every launch
         syncReadingPlanNotification().catch(() => {});
-        const { preferredVersion, dailyVerseTime } = useSettingsStore.getState();
-        scheduleDailyVotdNotification(preferredVersion, dailyVerseTime).catch(() => {});
+        const activeVersionId = useReaderStore.getState().currentVersionId;
+        const { dailyVerseTime } = useSettingsStore.getState();
+        scheduleDailyVotdNotification(activeVersionId, dailyVerseTime).catch(() => {});
         resyncUpcomingEventReminders().catch(() => {});
         // Quietly keep subscribed church calendars (Google Sheets tabs) up to date when online
         syncSubscribedChurchCalendars().catch(() => {});
+        lastResumeSyncRef.current = Date.now();
         console.log('[RootLayout] Database and storage initialization complete');
         setDbInitialized(true);
       } catch (e: any) {
@@ -68,26 +72,33 @@ export default function RootLayout() {
 
     const handleNotificationResponse = (response: Notifications.NotificationResponse | null) => {
       if (!response) return;
+      const reqId = response.notification.request.identifier;
+      const responseKey = `${reqId}:${response.actionIdentifier}`;
+      if (lastHandledNotifRef.current === responseKey) return;
+      lastHandledNotifRef.current = responseKey;
+
       const data = response.notification.request.content.data as Record<string, any> | undefined;
       if (!data?.type) return;
-      try {
-        if (data.type === 'votd' && data.book && data.chapter) {
-          router.push({
-            pathname: '/(tabs)/read/[book]/[chapter]',
-            params: {
-              book: String(data.book),
-              chapter: String(data.chapter),
-              ...(data.verse ? { verse: String(data.verse) } : {}),
-            },
-          });
-        } else if (data.type === 'plan_reading') {
-          router.navigate('/(tabs)/plans' as any);
-        } else if (data.type === 'event') {
-          router.navigate('/(tabs)/calendar' as any);
+      requestAnimationFrame(() => {
+        try {
+          if (data.type === 'votd' && data.book && data.chapter) {
+            router.push({
+              pathname: '/(tabs)/read/[book]/[chapter]',
+              params: {
+                book: String(data.book),
+                chapter: String(data.chapter),
+                ...(data.verse ? { verse: String(data.verse) } : {}),
+              },
+            });
+          } else if (data.type === 'plan_reading') {
+            router.navigate('/(tabs)/plans' as any);
+          } else if (data.type === 'event') {
+            router.navigate('/(tabs)/calendar' as any);
+          }
+        } catch (e) {
+          console.warn('[RootLayout] Notification navigation failed:', e);
         }
-      } catch (e) {
-        console.warn('[RootLayout] Notification navigation failed:', e);
-      }
+      });
     };
 
     Notifications.getLastNotificationResponseAsync()
@@ -97,9 +108,13 @@ export default function RootLayout() {
     const sub = Notifications.addNotificationResponseReceivedListener(handleNotificationResponse);
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
+        const now = Date.now();
+        if (now - lastResumeSyncRef.current < 60_000) return;
+        lastResumeSyncRef.current = now;
         syncReadingPlanNotification().catch(() => {});
-        const { preferredVersion, dailyVerseTime } = useSettingsStore.getState();
-        scheduleDailyVotdNotification(preferredVersion, dailyVerseTime).catch(() => {});
+        const activeVersionId = useReaderStore.getState().currentVersionId;
+        const { dailyVerseTime } = useSettingsStore.getState();
+        scheduleDailyVotdNotification(activeVersionId, dailyVerseTime).catch(() => {});
         resyncUpcomingEventReminders().catch(() => {});
         syncSubscribedChurchCalendars().catch(() => {});
       }

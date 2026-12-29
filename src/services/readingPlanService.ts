@@ -620,12 +620,12 @@ export async function startReadingPlan(
         ]
       );
     }
-    await insertDayChapters(planId, schedule);
+    await insertDayChapters(planId, schedule, txDb);
   });
   checkedChapterPlans.add(planId);
 
   // Synchronize notifications dynamically
-  await syncReadingPlanNotification(planId);
+  await syncReadingPlanNotification(planId, { prompt: reminderOn });
 
   return {
     id: planId,
@@ -645,34 +645,36 @@ export async function startReadingPlan(
 
 /** Mark a specific day's reading as completed */
 export async function completeDayReading(planId: string, dayNumber: number): Promise<void> {
-  const db = getDatabase();
   const now = new Date().toISOString();
+  const todayKey = format(new Date(), 'yyyy-MM-dd');
 
-  await db.runAsync(
-    `UPDATE reading_plan_days 
-     SET is_completed = 1, completed_at = ? 
-     WHERE plan_id = ? AND day_number = ?`,
-    [now, planId, dayNumber]
-  );
+  await runWriteTransaction(async (txDb) => {
+    await txDb.runAsync(
+      `UPDATE reading_plan_days 
+       SET is_completed = 1, completed_at = ? 
+       WHERE plan_id = ? AND day_number = ?`,
+      [now, planId, dayNumber]
+    );
 
-  // Marking the whole day done marks every chapter of it read
-  await db.runAsync(
-    `UPDATE reading_plan_day_chapters
-     SET is_read = 1, read_at = COALESCE(read_at, ?)
-     WHERE plan_id = ? AND day_number = ?`,
-    [now, planId, dayNumber]
-  );
+    // Marking the whole day done marks every chapter of it read
+    await txDb.runAsync(
+      `UPDATE reading_plan_day_chapters
+       SET is_read = 1, read_at = COALESCE(read_at, ?)
+       WHERE plan_id = ? AND day_number = ?`,
+      [now, planId, dayNumber]
+    );
 
-  // current_day is the plan day scheduled for today. Catching up on a missed
-  // day or reading ahead must not move it (it used to become dayNumber + 1).
-  await db.runAsync(
-    `UPDATE reading_plans
-     SET current_day = COALESCE(
-       (SELECT MAX(day_number) FROM reading_plan_days WHERE plan_id = ? AND scheduled_date <= ?),
-       current_day)
-     WHERE id = ?`,
-    [planId, format(new Date(), 'yyyy-MM-dd'), planId]
-  );
+    // current_day is the plan day scheduled for today. Catching up on a missed
+    // day or reading ahead must not move it (it used to become dayNumber + 1).
+    await txDb.runAsync(
+      `UPDATE reading_plans
+       SET current_day = COALESCE(
+         (SELECT MAX(day_number) FROM reading_plan_days WHERE plan_id = ? AND scheduled_date <= ?),
+         current_day)
+       WHERE id = ?`,
+      [planId, todayKey, planId]
+    );
+  });
 
   // Synchronize dynamic notifications (cancels pending for today, schedules tomorrow with Day X+1)
   await syncReadingPlanNotification(planId);
@@ -740,8 +742,11 @@ export async function setPlanChapterRead(
 /** Plans whose chapter rows were already checked this session */
 const checkedChapterPlans = new Set<string>();
 
-async function insertDayChapters(planId: string, schedule: PlanScheduleItem[]): Promise<void> {
-  const db = getDatabase();
+async function insertDayChapters(
+  planId: string,
+  schedule: PlanScheduleItem[],
+  db = getDatabase()
+): Promise<void> {
   const stmt = await db.prepareAsync(
     `INSERT OR IGNORE INTO reading_plan_day_chapters
        (plan_id, day_number, seq, book_number, chapter, is_read)
@@ -876,5 +881,5 @@ export async function updatePlanReminder(
   }
 
   // Synchronize notifications
-  await syncReadingPlanNotification(planId);
+  await syncReadingPlanNotification(planId, { prompt: enabled && !!reminderTime });
 }

@@ -145,6 +145,9 @@ export async function updateEvent(
   if (!existing) return;
   const nextDate = patch.date ?? existing.date;
   const nextTitle = (patch.title ?? existing.title).trim();
+  if (!nextTitle) {
+    throw new Error('Event title cannot be empty.');
+  }
   const nextTime = patch.eventTime !== undefined ? patch.eventTime : existing.event_time;
   const nextLocation = patch.location !== undefined ? patch.location : existing.location;
   const nextNotes = patch.notes !== undefined ? patch.notes : existing.notes;
@@ -160,7 +163,7 @@ export async function updateEvent(
   if (Platform.OS !== 'web') {
     await Notifications.cancelScheduledNotificationAsync(eventReminderId(id)).catch(() => {});
     if (nextReminder) {
-      await scheduleEventReminder(id, nextDate, nextTime || undefined, nextTitle, nextLocation || undefined).catch(() => {});
+      await scheduleEventReminder(id, nextDate, nextTime || undefined, nextTitle, nextLocation || undefined, { prompt: true }).catch(() => {});
     }
   }
 }
@@ -188,10 +191,10 @@ export async function addEvent(
     ]
   );
 
-  // If reminder is enabled, schedule local notification
+  // If reminder is enabled, prompt explicitly and schedule local notification
   if (event.reminderEnabled && Platform.OS !== 'web') {
     try {
-      await scheduleEventReminder(id, event.date, event.eventTime, event.title, event.location);
+      await scheduleEventReminder(id, event.date, event.eventTime, event.title, event.location, { prompt: true });
     } catch (err) {
       console.warn('[calendarPlannerService] Failed to schedule event reminder notification:', err);
     }
@@ -338,16 +341,16 @@ export async function importChurchCalendar(pack: ValidatedChurchCalendar): Promi
   if (Platform.OS !== 'web') {
     const windowCutoffMs = Date.now() + IMPORTED_REMINDER_WINDOW_DAYS * 24 * 60 * 60 * 1000;
     const upcomingEvents = createdEvents
-      .filter((ev) => {
+      .map((ev) => {
         const { hour, minute } = parseEventTime(ev.time);
         const [y, m, d] = ev.date.split('-').map(Number);
-        const ms = new Date(y, m - 1, d, hour, minute).getTime();
-        return ms > Date.now() && ms <= windowCutoffMs;
+        return { ev, ms: new Date(y, m - 1, d, hour, minute).getTime() };
       })
-      .sort((a, b) => a.date.localeCompare(b.date))
+      .filter((x) => x.ms > Date.now() && x.ms <= windowCutoffMs)
+      .sort((a, b) => a.ms - b.ms)
       .slice(0, MAX_IMPORTED_REMINDERS);
 
-    for (const ev of upcomingEvents) {
+    for (const { ev } of upcomingEvents) {
       try {
         await scheduleEventReminder(ev.id, ev.date, ev.time, ev.title, ev.location);
       } catch (err) {
@@ -359,36 +362,56 @@ export async function importChurchCalendar(pack: ValidatedChurchCalendar): Promi
   return { promisesSaved, eventsAdded, eventsSkipped, todosAdded, todosSkipped };
 }
 
-/** Re-schedule reminders for upcoming events within the next 14 days (capped at 15). */
+let eventResyncPromise: Promise<number> | null = null;
+
+/** Re-schedule reminders for upcoming events within the next 14 days (capped at 15, sorted chronologically). */
 export async function resyncUpcomingEventReminders(): Promise<number> {
   if (Platform.OS === 'web') return 0;
-  try {
-    const { status } = await Notifications.getPermissionsAsync();
-    if (status !== 'granted') return 0;
-    const db = getDatabase();
-    const today = new Date();
-    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-    const cutoff = new Date(today.getTime() + IMPORTED_REMINDER_WINDOW_DAYS * 24 * 60 * 60 * 1000);
-    const cutoffStr = `${cutoff.getFullYear()}-${String(cutoff.getMonth() + 1).padStart(2, '0')}-${String(cutoff.getDate()).padStart(2, '0')}`;
+  if (eventResyncPromise) return eventResyncPromise;
 
-    const rows = await db.getAllAsync<any>(
-      `SELECT id, date, event_time, title, location
-       FROM calendar_events
-       WHERE reminder_enabled = 1 AND date >= ? AND date <= ?
-       ORDER BY date ASC, event_time ASC
-       LIMIT ?`,
-      [todayStr, cutoffStr, MAX_IMPORTED_REMINDERS]
-    );
-    let scheduled = 0;
-    for (const r of rows) {
-      await scheduleEventReminder(r.id, r.date, r.event_time || undefined, r.title, r.location || undefined).catch(() => {});
-      scheduled++;
+  const run = async (): Promise<number> => {
+    try {
+      const { status } = await Notifications.getPermissionsAsync();
+      if (status !== 'granted') return 0;
+      const db = getDatabase();
+      const nowMs = Date.now();
+      const today = new Date(nowMs);
+      const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      const cutoff = new Date(nowMs + IMPORTED_REMINDER_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+      const cutoffStr = `${cutoff.getFullYear()}-${String(cutoff.getMonth() + 1).padStart(2, '0')}-${String(cutoff.getDate()).padStart(2, '0')}`;
+
+      const rows = await db.getAllAsync<any>(
+        `SELECT id, date, event_time, title, location
+         FROM calendar_events
+         WHERE reminder_enabled = 1 AND date >= ? AND date <= ?`,
+        [todayStr, cutoffStr]
+      );
+      const upcoming = rows
+        .map((r) => {
+          const { hour, minute } = parseEventTime(r.event_time || undefined);
+          const [y, m, d] = String(r.date).split('-').map(Number);
+          return { r, ms: new Date(y, m - 1, d, hour, minute).getTime() };
+        })
+        .filter((x) => x.ms > nowMs)
+        .sort((a, b) => a.ms - b.ms)
+        .slice(0, MAX_IMPORTED_REMINDERS);
+
+      let scheduled = 0;
+      for (const { r } of upcoming) {
+        await scheduleEventReminder(r.id, r.date, r.event_time || undefined, r.title, r.location || undefined).catch(() => {});
+        scheduled++;
+      }
+      return scheduled;
+    } catch (e) {
+      console.warn('[calendarPlannerService] Failed to resync event reminders:', e);
+      return 0;
     }
-    return scheduled;
-  } catch (e) {
-    console.warn('[calendarPlannerService] Failed to resync event reminders:', e);
-    return 0;
-  }
+  };
+
+  eventResyncPromise = run().finally(() => {
+    eventResyncPromise = null;
+  });
+  return eventResyncPromise;
 }
 
 /** Schedule a notification for an event */
@@ -400,7 +423,7 @@ const MAX_IMPORTED_REMINDERS = 15;
 const IMPORTED_REMINDER_WINDOW_DAYS = 14;
 
 /** Parse time strings like "10:00 AM", "7 PM", "10am", or "14:30" into 24h { hour, minute }. */
-function parseEventTime(timeStr?: string): { hour: number; minute: number } {
+export function parseEventTime(timeStr?: string): { hour: number; minute: number } {
   if (!timeStr) return { hour: 9, minute: 0 };
   const match = timeStr.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$/i);
   if (!match) return { hour: 9, minute: 0 };
@@ -420,9 +443,14 @@ async function scheduleEventReminder(
   dateStr: string,
   timeStr?: string,
   title?: string,
-  location?: string
+  location?: string,
+  options?: { prompt?: boolean }
 ) {
-  const { status } = await Notifications.getPermissionsAsync();
+  let { status } = await Notifications.getPermissionsAsync();
+  if (status !== 'granted' && options?.prompt) {
+    const req = await Notifications.requestPermissionsAsync();
+    status = req.status;
+  }
   if (status !== 'granted') return;
 
   const { hour, minute } = parseEventTime(timeStr);

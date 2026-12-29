@@ -95,12 +95,14 @@ export default function HomeScreen() {
     setVerseTimeModalVisible(true);
   };
 
-  const saveDailyVerseTime = (time: string | null) => {
+  const saveDailyVerseTime = async (time: string | null) => {
     setDailyVerseTime(time);
     setVerseTimeModalVisible(false);
-    scheduleDailyVotdNotification(currentVersionId, time).catch((err) =>
-      console.warn('[Home] Failed to update daily verse notification:', err)
-    );
+    try {
+      await scheduleDailyVotdNotification(currentVersionId, time, { prompt: time !== null });
+    } catch (err) {
+      console.warn('[Home] Failed to update daily verse notification:', err);
+    }
   };
 
   const handleReadVotd = () => {
@@ -213,7 +215,7 @@ export default function HomeScreen() {
             </View>
           </View>
 
-          {/* Daily verse notification: off until the user picks a time */}
+          {/* Daily verse notification (8:00 AM default; user can customize or turn off) */}
           <TouchableOpacity
             onPress={openVerseTimeModal}
             style={[styles.verseNotifyRow, { borderTopColor: colors.border }]}
@@ -370,7 +372,7 @@ export default function HomeScreen() {
             Miktam Bible
           </Text>
           <Text variant="caption" color="textTertiary" style={{ marginTop: 2 }}>
-            Your offline study companion • v{Constants.expoConfig?.version || '1.2.6'}
+            Your offline study companion • v{Constants.expoConfig?.version || '1.2.9'}
           </Text>
         </View>
       </ScrollView>
