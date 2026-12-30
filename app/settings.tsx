@@ -41,6 +41,7 @@ export default function SettingsScreen() {
   const { labels } = useHighlightLabelsStore();
 
   const [notifStatus, setNotifStatus] = useState<string>('checking');
+  const [scheduledCount, setScheduledCount] = useState<number | null>(null);
   const [downloadedCount, setDownloadedCount] = useState<number>(1);
   const [syncedTabsCount, setSyncedTabsCount] = useState<number>(0);
   const [exporting, setExporting] = useState(false);
@@ -54,6 +55,12 @@ export default function SettingsScreen() {
       .catch(() => {
         if (active) setNotifStatus('unknown');
       });
+
+    Notifications.getAllScheduledNotificationsAsync()
+      .then((list) => {
+        if (active) setScheduledCount(list.length);
+      })
+      .catch(() => {});
 
     getChurchCalendarSubscriptions()
       .then((list) => {
@@ -115,7 +122,7 @@ export default function SettingsScreen() {
       const backupPayload = JSON.stringify(
         {
           app: 'Miktam Bible',
-          version: Constants.expoConfig?.version || '1.2.10',
+          version: Constants.expoConfig?.version || '1.2.11',
           exportedAt: new Date().toISOString(),
           highlightLabels: labels,
           notes,
@@ -149,7 +156,7 @@ export default function SettingsScreen() {
     { id: 'dark', label: 'Dark', icon: 'moon-outline' },
   ];
 
-  const appVersion = Constants.expoConfig?.version || '1.2.10';
+  const appVersion = Constants.expoConfig?.version || '1.2.11';
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
@@ -298,9 +305,12 @@ export default function SettingsScreen() {
                 await Notifications.scheduleNotificationAsync({
                   content: {
                     title: 'Miktam Bible',
-                    body: 'Notifications are working! Your reminders will arrive here.',
+                    body: 'Notifications are working! Tap will keep it here until you swipe it away.',
                     sound: true,
-                    data: { type: 'plan_reading' },
+                    autoDismiss: false,
+                    sticky: false,
+                    color: '#C9A55C',
+                    data: { type: 'plan_reading', manualDismiss: 1 },
                   },
                   trigger: null,
                 });
@@ -323,12 +333,14 @@ export default function SettingsScreen() {
                   syncReadingPlanNotification(),
                   resyncUpcomingEventReminders(),
                 ]);
+                const list = await Notifications.getAllScheduledNotificationsAsync().catch(() => null);
+                if (list) setScheduledCount(list.length);
                 Alert.alert('Reminders Synced', 'Daily Verse, Reading Plan, and upcoming church meeting reminders have been refreshed.');
               }, 'Could not resync reminders.')}
             />
           </View>
           <Text variant="caption" color="textTertiary" style={{ marginTop: 4 }}>
-            Tip: On phones with aggressive battery saving (Xiaomi, Oppo, Vivo, Realme), set Battery to &quot;Unrestricted&quot; so reminders arrive on time.
+            {scheduledCount !== null ? `${scheduledCount} upcoming reminder(s) scheduled. ` : ''}All reminders stay in your notification shade until you dismiss them manually. On phones with aggressive battery saving (Xiaomi, Oppo, Vivo, Realme), set Battery to &quot;Unrestricted&quot;.
           </Text>
         </Card>
 

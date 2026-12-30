@@ -396,9 +396,28 @@ export async function resyncUpcomingEventReminders(): Promise<number> {
         .sort((a, b) => a.ms - b.ms)
         .slice(0, MAX_IMPORTED_REMINDERS);
 
+      const existingAll = (await Notifications.getAllScheduledNotificationsAsync())
+        .filter((n) => n.identifier?.startsWith(EVENT_REMINDER_PREFIX));
+      const existingById = new Map(existingAll.map((n) => [n.identifier, n]));
+      const keepIds = new Set(upcoming.map(({ r }) => eventReminderId(r.id)));
+
+      // Cancel stale event reminders (deleted, disabled, edited to later date, or pushed out of window)
+      for (const n of existingAll) {
+        if (!keepIds.has(n.identifier)) {
+          await Notifications.cancelScheduledNotificationAsync(n.identifier).catch(() => {});
+        }
+      }
+
       let scheduled = 0;
       for (const { r } of upcoming) {
-        await scheduleEventReminder(r.id, r.date, r.event_time || undefined, r.title, r.location || undefined).catch(() => {});
+        await scheduleEventReminder(
+          r.id,
+          r.date,
+          r.event_time || undefined,
+          r.title,
+          r.location || undefined,
+          { existing: existingById.get(eventReminderId(r.id)) }
+        ).catch(() => {});
         scheduled++;
       }
       return scheduled;
@@ -415,8 +434,10 @@ export async function resyncUpcomingEventReminders(): Promise<number> {
 }
 
 /** Schedule a notification for an event */
+const EVENT_REMINDER_PREFIX = 'event_';
+
 function eventReminderId(eventId: string): string {
-  return `event_${eventId}`;
+  return `${EVENT_REMINDER_PREFIX}${eventId}`;
 }
 
 const MAX_IMPORTED_REMINDERS = 15;
@@ -444,7 +465,7 @@ async function scheduleEventReminder(
   timeStr?: string,
   title?: string,
   location?: string,
-  options?: { prompt?: boolean }
+  options?: { prompt?: boolean; existing?: Notifications.NotificationRequest }
 ) {
   let { status } = await Notifications.getPermissionsAsync();
   if (status !== 'granted' && options?.prompt) {
@@ -461,15 +482,31 @@ async function scheduleEventReminder(
   const targetDate = leadDate.getTime() > Date.now() ? leadDate : eventDate;
 
   if (targetDate.getTime() > Date.now()) {
+    const notifTitle = `Reminder: ${title || 'Church Meeting'}`;
+    const notifBody = `${timeStr ? timeStr + ' - ' : ''}${title || 'Event'}${
+      location ? ` at ${location}` : ''
+    }`;
+    const existing = options?.existing;
+    const existingData = existing?.content?.data as Record<string, any> | undefined;
+    if (
+      existing &&
+      existing.content?.title === notifTitle &&
+      existing.content?.body === notifBody &&
+      existingData?.manualDismiss === 1
+    ) {
+      return;
+    }
+
     await Notifications.scheduleNotificationAsync({
       identifier: eventReminderId(eventId),
       content: {
-        title: `Reminder: ${title || 'Church Meeting'}`,
-        body: `${timeStr ? timeStr + ' - ' : ''}${title || 'Event'}${
-          location ? ` at ${location}` : ''
-        }`,
+        title: notifTitle,
+        body: notifBody,
         sound: true,
-        data: { type: 'event', date: dateStr, eventId },
+        autoDismiss: false,
+        sticky: false,
+        color: '#C9A55C',
+        data: { type: 'event', date: dateStr, eventId, manualDismiss: 1 },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,

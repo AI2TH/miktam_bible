@@ -6,6 +6,7 @@ import {
   TextInput,
   TouchableOpacity,
   Alert,
+  AppState,
   ActivityIndicator,
   ScrollView,
   Share,
@@ -125,18 +126,42 @@ export default function RecordingsScreen() {
 
   const speechModelSizeMb = Math.round(whisperModel?.fileSizeMb ?? 140);
 
-  const hasUnfinished = recordings.some(
-    (r) => r.transcriptionStatus === 'pending' || r.transcriptionStatus === 'processing'
-  );
+  const hasProcessing = recordings.some((r) => r.transcriptionStatus === 'processing');
 
   useEffect(() => {
-    if (!hasUnfinished) return;
-    const timer = setInterval(() => {
-      fetchList();
-    }, 3000);
+    if (!hasProcessing) return;
+    let timer: ReturnType<typeof setInterval> | null = null;
 
-    return () => clearInterval(timer);
-  }, [hasUnfinished]);
+    const startPolling = () => {
+      if (timer) return;
+      timer = setInterval(() => {
+        fetchList();
+      }, 3000);
+    };
+    const stopPolling = () => {
+      if (!timer) return;
+      clearInterval(timer);
+      timer = null;
+    };
+
+    if (AppState.currentState === 'active') {
+      startPolling();
+    }
+
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        fetchList();
+        startPolling();
+      } else {
+        stopPolling();
+      }
+    });
+
+    return () => {
+      stopPolling();
+      sub.remove();
+    };
+  }, [hasProcessing]);
 
   const handleStart = async () => {
     try {

@@ -225,43 +225,43 @@ export default function CalendarScreen() {
 
   const handleAddTodo = guarded('Calendar', async (title: string) => {
     await addTodo(selectedDate, title);
-    await loadPlannerData(selectedDate);
+    await loadPlannerData(selectedDate, visibleMonth);
   }, 'Could not add the to-do.');
 
   const handleToggleTodo = guarded('Calendar', async (id: string, completed: boolean) => {
     await toggleTodo(id, completed);
-    await loadPlannerData(selectedDate);
+    await loadPlannerData(selectedDate, visibleMonth);
   }, 'Could not update the to-do.');
 
   const handleUpdateTodo = guarded('Calendar', async (id: string, title: string) => {
     await updateTodo(id, title);
-    await loadPlannerData(selectedDate);
+    await loadPlannerData(selectedDate, visibleMonth);
   }, 'Could not update the to-do.');
 
   const handleDeleteTodo = guarded('Calendar', async (id: string) => {
     await deleteTodo(id);
-    await loadPlannerData(selectedDate);
+    await loadPlannerData(selectedDate, visibleMonth);
   }, 'Could not delete the to-do.');
 
   const handleAddEvent = guarded('Calendar', async (event: Omit<CalendarEvent, 'id' | 'createdAt'>) => {
     await addEvent(event);
-    await loadPlannerData(selectedDate);
+    await loadPlannerData(selectedDate, visibleMonth);
   }, 'Could not save the event.');
 
   const handleUpdateEvent = guarded('Calendar', async (id: string, patch: Partial<Omit<CalendarEvent, 'id' | 'createdAt'>>) => {
     await updateEvent(id, patch);
-    await loadPlannerData(selectedDate);
+    await loadPlannerData(selectedDate, visibleMonth);
   }, 'Could not update the event.');
 
   const handleDeleteEvent = guarded('Calendar', async (id: string) => {
     await deleteEvent(id);
-    await loadPlannerData(selectedDate);
+    await loadPlannerData(selectedDate, visibleMonth);
   }, 'Could not delete the event.');
 
   const handleCompletePlanDay = guarded('Calendar', async (dayNumber: number) => {
     if (!readingPlan) return;
     await completeDayReading(readingPlan.id, dayNumber);
-    await Promise.all([loadPlanData(), loadPlannerData(selectedDate)]);
+    await Promise.all([loadPlanData(), loadPlannerData(selectedDate, visibleMonth)]);
     Alert.alert('Congratulations! 🎉', "Today's Bible reading marked as complete! Keep it up.");
   }, 'Could not mark the reading as complete.');
 
@@ -496,7 +496,7 @@ export default function CalendarScreen() {
                 PROMISE OF THE YEAR {currentYear}
               </Text>
             </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flexShrink: 0 }}>
               <TouchableOpacity
                 onPress={() => handleOpenSelector('yearly')}
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
@@ -535,11 +535,11 @@ export default function CalendarScreen() {
         <Card style={[styles.promiseCard, { borderColor: colors.border, borderWidth: 1 }]} elevation="sm">
           <View style={styles.promiseHeader}>
             <View style={[styles.silverBadge, { backgroundColor: colors.surfaceMuted }]}>
-              <Text variant="caption" color="textSecondary" style={{ fontWeight: 'bold' }}>
-                PROMISE OF THE MONTH ({format(visibleMonth, 'MMMM yyyy')})
+              <Text variant="caption" color="textSecondary" numberOfLines={1} style={{ fontWeight: 'bold' }}>
+                PROMISE OF THE MONTH ({format(visibleMonth, 'MMM yyyy')})
               </Text>
             </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flexShrink: 0 }}>
               <TouchableOpacity
                 onPress={() => handleOpenSelector('monthly')}
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
@@ -994,14 +994,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     marginBottom: 10,
   },
   goldBadge: {
+    flexShrink: 1,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
   },
   silverBadge: {
+    flexShrink: 1,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
@@ -1015,6 +1018,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
     marginTop: 4,
   },
   readLink: {

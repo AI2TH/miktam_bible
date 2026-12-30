@@ -213,3 +213,93 @@ test('manages multi-tab subscriptions and auto-sync throttling', () => {
   assert.equal(list.length, 1);
   assert.equal(list[0].id, idB);
 });
+
+test('expands multi-day conventions from Notes, EndDate, and inline Date ranges', () => {
+  const csv = [
+    'Type,Date,EndDate,Title,Location,Notes,Reminder',
+    'event,2027-01-07,,TPM Convention - Vijayawada,Vijayawada,"Jan 7-10, 2027",Yes',
+    'event,2027-04-29,,TPM Convention - Ranni,Ranni,"Apr 29-May 2, 2027",Yes',
+    'event,2027-03-22,,International Prayer Week,All Churches,"Fasting & Waiting Meetings (Mar 22-27, 2027)",Yes',
+    'event,2027-06-10,2027-06-12,Youth Camp,Chennai,Annual camp,No',
+    'event,2027-07-01 to 2027-07-03,,Bible Conference,Bengaluru,,No',
+  ].join('\n');
+
+  const res = parseChurchCalendarTable(csv, BOOKS, CHAPTERS, '2027', 'TPM Conventions 2027');
+  assert.equal(res.ok, true);
+  if (!res.ok) return;
+  assert.equal(res.warnings.length, 0);
+
+  const byTitle = (t: string) => res.pack.events.filter((e) => e.title === t).map((e) => e.date);
+  assert.deepEqual(byTitle('TPM Convention - Vijayawada'), [
+    '2027-01-07',
+    '2027-01-08',
+    '2027-01-09',
+    '2027-01-10',
+  ]);
+  assert.deepEqual(byTitle('TPM Convention - Ranni'), [
+    '2027-04-29',
+    '2027-04-30',
+    '2027-05-01',
+    '2027-05-02',
+  ]);
+  assert.equal(byTitle('International Prayer Week').length, 6);
+  assert.deepEqual(byTitle('Youth Camp'), ['2027-06-10', '2027-06-11', '2027-06-12']);
+  assert.deepEqual(byTitle('Bible Conference'), ['2027-07-01', '2027-07-02', '2027-07-03']);
+});
+
+test('expands recurring Sunday services in both JSON and CSV/TSV', () => {
+  const json = JSON.stringify({
+    churchName: 'Grace Church',
+    year: 2027,
+    events: [
+      {
+        repeat: 'every sunday',
+        title: 'Sunday Worship Service',
+        time: '10:00 AM',
+        location: 'Main Sanctuary',
+        reminder: true,
+      },
+      {
+        date: '2027-01-01',
+        endDate: '2027-01-31',
+        daysOfWeek: ['wed', 'fri'],
+        title: 'Midweek Prayer',
+        time: '7:00 PM',
+      },
+    ],
+  });
+
+  const jsonRes = parseChurchCalendarJson(json, BOOKS, CHAPTERS, '2027');
+  assert.equal(jsonRes.ok, true);
+  if (!jsonRes.ok) return;
+  assert.equal(jsonRes.warnings.length, 0);
+  const sundays = jsonRes.pack.events.filter((e) => e.title === 'Sunday Worship Service');
+  // 2027 has 52 Sundays (Jan 3 .. Dec 26)
+  assert.equal(sundays.length, 52);
+  assert.equal(sundays[0].date, '2027-01-03');
+  assert.equal(sundays[51].date, '2027-12-26');
+  const midweek = jsonRes.pack.events.filter((e) => e.title === 'Midweek Prayer').map((e) => e.date);
+  assert.deepEqual(midweek, [
+    '2027-01-01',
+    '2027-01-06',
+    '2027-01-08',
+    '2027-01-13',
+    '2027-01-15',
+    '2027-01-20',
+    '2027-01-22',
+    '2027-01-27',
+    '2027-01-29',
+  ]);
+
+  const csv = [
+    'Type,Date,Repeat,Title,Time,Location',
+    'event,Every Sunday,,Sunday Service,9:30 AM,Hall',
+    'event,2027-02-01,weekly,Monday Bible Study,7:00 PM,Room 2',
+  ].join('\n');
+  const csvRes = parseChurchCalendarTable(csv, BOOKS, CHAPTERS, '2027');
+  assert.equal(csvRes.ok, true);
+  if (!csvRes.ok) return;
+  assert.equal(csvRes.pack.events.filter((e) => e.title === 'Sunday Service').length, 52);
+  // Feb 1 to Dec 27, 2027 has 48 Mondays
+  assert.equal(csvRes.pack.events.filter((e) => e.title === 'Monday Bible Study').length, 48);
+});

@@ -1,4 +1,5 @@
 import * as Notifications from 'expo-notifications';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { getDatabase } from './database';
 import { loadVerseOfTheDay } from './verseOfTheDayService';
@@ -59,6 +60,30 @@ export async function initNotificationChannels(): Promise<void> {
 // Immediately trigger channel setup on load
 if (Platform.OS === 'android') {
   initNotificationChannels().catch((e) => console.warn('[Notifications] Channel setup error:', e));
+}
+
+const INITIAL_PERMISSION_PROMPT_KEY = 'notif_permission_prompted_v1';
+
+/**
+ * Prompt for OS notification permission exactly once on fresh installs whose
+ * status is still 'undetermined' (Android 13+ starts at importance=NONE until
+ * asked). Never re-prompts users who already allowed or declined.
+ */
+export async function ensureInitialNotificationPermission(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  try {
+    const { status } = await Notifications.getPermissionsAsync();
+    if (status === 'granted') return true;
+    if (status !== 'undetermined') return false;
+    const prompted = await AsyncStorage.getItem(INITIAL_PERMISSION_PROMPT_KEY);
+    if (prompted === '1') return false;
+    await AsyncStorage.setItem(INITIAL_PERMISSION_PROMPT_KEY, '1');
+    const res = await Notifications.requestPermissionsAsync();
+    return res.status === 'granted';
+  } catch (e) {
+    console.warn('[Notifications] Error during initial permission prompt:', e);
+    return false;
+  }
 }
 
 /** Check notification permission status without popping a system prompt. */
@@ -148,9 +173,15 @@ async function scheduleDailyVotdNow(
       const title = `🕊️ Verse of the Day • ${votd.ref}`;
       const body = votd.text;
 
-      // The id holds the date and time, so only the text can differ
+      // The id holds the date and time; skip only if text and manual-dismiss flag match
       const current = existing.get(p.id);
-      if (current && current.content?.title === title && current.content?.body === body) {
+      const currentData = current?.content?.data as Record<string, any> | undefined;
+      if (
+        current &&
+        current.content?.title === title &&
+        current.content?.body === body &&
+        currentData?.manualDismiss === 1
+      ) {
         continue;
       }
 
@@ -161,8 +192,10 @@ async function scheduleDailyVotdNow(
           title,
           body,
           sound: true,
+          autoDismiss: false,
+          sticky: false,
           color: '#C9A55C',
-          data: { type: 'votd', book: votd.book, chapter: votd.chapter, verse: votd.verse },
+          data: { type: 'votd', book: votd.book, chapter: votd.chapter, verse: votd.verse, manualDismiss: 1 },
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -238,9 +271,16 @@ async function syncReadingPlanNotificationNow(
       );
     }
 
-    const scheduled = (await Notifications.getAllScheduledNotificationsAsync())
-      .filter((n) => n.identifier?.startsWith(PLAN_REMINDER_PREFIX))
-      .map((n) => ({ id: n.identifier, title: n.content?.title, body: n.content?.body }));
+    const rawScheduled = (await Notifications.getAllScheduledNotificationsAsync())
+      .filter((n) => n.identifier?.startsWith(PLAN_REMINDER_PREFIX));
+    const scheduled = rawScheduled.map((n) => {
+      const data = n.content?.data as Record<string, any> | undefined;
+      return {
+        id: n.identifier,
+        title: n.content?.title,
+        body: data?.manualDismiss === 1 ? n.content?.body : null,
+      };
+    });
 
     // Reminders stay off until the user picks a time; there is no default
     const reminderOn = !!plan && plan.reminder_enabled === 1 && !!parseReminderTime(plan.reminder_time);
@@ -290,8 +330,10 @@ async function syncReadingPlanNotificationNow(
           title: r.title,
           body: r.body,
           sound: true,
+          autoDismiss: false,
+          sticky: false,
           color: '#C9A55C',
-          data: { type: 'plan_reading', planId: plan.id, dayNumber: r.dayNumber },
+          data: { type: 'plan_reading', planId: plan.id, dayNumber: r.dayNumber, manualDismiss: 1 },
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,

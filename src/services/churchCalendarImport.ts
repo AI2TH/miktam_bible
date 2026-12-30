@@ -215,6 +215,280 @@ function normalizeDateString(raw: string): string | null {
   return null;
 }
 
+const MAX_MULTI_DAY_SPAN = 31;
+const MAX_RECURRENCE_DATES = 366;
+
+const WEEKDAY_MAP: Record<string, number> = {
+  sun: 0, sunday: 0, sundays: 0,
+  mon: 1, monday: 1, mondays: 1,
+  tue: 2, tues: 2, tuesday: 2, tuesdays: 2,
+  wed: 3, wednesday: 3, wednesdays: 3,
+  thu: 4, thur: 4, thurs: 4, thursday: 4, thursdays: 4,
+  fri: 5, friday: 5, fridays: 5,
+  sat: 6, saturday: 6, saturdays: 6,
+};
+
+function dateStrToUtcMs(dateStr: string): number {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return Date.UTC(y, m - 1, d);
+}
+
+function utcMsToDateStr(ms: number): string {
+  const dt = new Date(ms);
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/** Expand an inclusive YYYY-MM-DD range (capped safely at MAX_MULTI_DAY_SPAN). */
+export function expandDateRange(
+  startDate: string,
+  endDate: string,
+  maxDays: number = MAX_MULTI_DAY_SPAN
+): string[] {
+  if (!isValidDateString(startDate)) return [];
+  if (!isValidDateString(endDate)) return [startDate];
+  const startMs = dateStrToUtcMs(startDate);
+  const endMs = dateStrToUtcMs(endDate);
+  if (endMs < startMs) return [startDate];
+  const dates: string[] = [];
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  for (let ms = startMs; ms <= endMs && dates.length < maxDays; ms += DAY_MS) {
+    dates.push(utcMsToDateStr(ms));
+  }
+  return dates;
+}
+
+/**
+ * Extract a multi-day `{ start, end }` range from text such as:
+ * - "2027-01-07 to 2027-01-10"
+ * - "Jan 7-10, 2027"
+ * - "Apr 29-May 2, 2027"
+ * - "Fasting & Waiting Meetings (Mar 22-27, 2027)"
+ * - "7-10 Jan 2027"
+ */
+export function extractDateRangeFromText(
+  text: string,
+  fallbackYear?: string
+): { start: string; end: string } | null {
+  const s = text.trim();
+  if (!s) return null;
+
+  // ISO range: "2027-01-07 to 2027-01-10" or "2027-01-07 - 2027-01-10"
+  let m = s.match(/(\d{4}-\d{2}-\d{2})\s*(?:to|through|[-–—])\s*(\d{4}-\d{2}-\d{2})/i);
+  if (m && isValidDateString(m[1]) && isValidDateString(m[2])) {
+    return { start: m[1], end: m[2] };
+  }
+
+  // Cross-month: "Apr 29-May 2, 2027" or "Jul 30 - Aug 1, 2027"
+  m = s.match(/\b([A-Za-z]+)\.?\s+(\d{1,2})\s*(?:to|through|[-–—])\s*([A-Za-z]+)\.?\s+(\d{1,2})(?:,?\s*(\d{4}))?/i);
+  if (m) {
+    const mo1 = MONTH_NAMES[m[1].toLowerCase()];
+    const mo2 = MONTH_NAMES[m[3].toLowerCase()];
+    const yr1 = m[5] || fallbackYear;
+    if (mo1 && mo2 && yr1 && /^\d{4}$/.test(yr1)) {
+      const yr2 = Number(mo2) < Number(mo1) ? String(Number(yr1) + 1) : yr1;
+      const start = `${yr1}-${mo1}-${m[2].padStart(2, '0')}`;
+      const end = `${yr2}-${mo2}-${m[4].padStart(2, '0')}`;
+      if (isValidDateString(start) && isValidDateString(end)) {
+        return { start, end };
+      }
+    }
+  }
+
+  // Same-month (Month first): "Jan 7-10, 2027" or "Mar 22-27"
+  m = s.match(/\b([A-Za-z]+)\.?\s+(\d{1,2})\s*(?:to|through|[-–—])\s*(\d{1,2})(?:,?\s*(\d{4}))?/i);
+  if (m) {
+    const mo = MONTH_NAMES[m[1].toLowerCase()];
+    const yr = m[4] || fallbackYear;
+    if (mo && yr && /^\d{4}$/.test(yr)) {
+      const start = `${yr}-${mo}-${m[2].padStart(2, '0')}`;
+      const end = `${yr}-${mo}-${m[3].padStart(2, '0')}`;
+      if (isValidDateString(start) && isValidDateString(end) && dateStrToUtcMs(end) >= dateStrToUtcMs(start)) {
+        return { start, end };
+      }
+    }
+  }
+
+  // Same-month (Day first): "7-10 Jan 2027" or "7-10 Jan"
+  m = s.match(/\b(\d{1,2})\s*(?:to|through|[-–—])\s*(\d{1,2})\s+([A-Za-z]+)\.?(?:,?\s*(\d{4}))?/i);
+  if (m) {
+    const mo = MONTH_NAMES[m[3].toLowerCase()];
+    const yr = m[4] || fallbackYear;
+    if (mo && yr && /^\d{4}$/.test(yr)) {
+      const start = `${yr}-${mo}-${m[1].padStart(2, '0')}`;
+      const end = `${yr}-${mo}-${m[2].padStart(2, '0')}`;
+      if (isValidDateString(start) && isValidDateString(end) && dateStrToUtcMs(end) >= dateStrToUtcMs(start)) {
+        return { start, end };
+      }
+    }
+  }
+
+  return null;
+}
+
+type RecurrenceRule =
+  | { kind: 'daily' }
+  | { kind: 'monthly' }
+  | { kind: 'weekly'; weekdays: number[] };
+
+function parseWeekdayToken(token: string): number | null {
+  const clean = token.trim().toLowerCase().replace(/^every\s+/, '').replace(/\.$/, '');
+  return clean in WEEKDAY_MAP ? WEEKDAY_MAP[clean] : null;
+}
+
+function parseRecurrenceRule(
+  rawRepeat?: unknown,
+  rawDaysOfWeek?: unknown
+): RecurrenceRule | null {
+  // Explicit daysOfWeek array (JSON: ["sun", "wed"] or [0, 3])
+  if (Array.isArray(rawDaysOfWeek) && rawDaysOfWeek.length > 0) {
+    const days = new Set<number>();
+    for (const item of rawDaysOfWeek) {
+      if (typeof item === 'number' && Number.isInteger(item) && item >= 0 && item <= 6) {
+        days.add(item);
+      } else if (typeof item === 'string') {
+        const w = parseWeekdayToken(item);
+        if (w !== null) days.add(w);
+      }
+    }
+    if (days.size > 0) return { kind: 'weekly', weekdays: [...days].sort((a, b) => a - b) };
+  }
+
+  if (typeof rawRepeat !== 'string') return null;
+  const s = rawRepeat.trim().toLowerCase();
+  if (!s || s === 'none' || s === 'once' || s === 'no') return null;
+
+  if (s === 'daily' || s === 'every day' || s === 'everyday') return { kind: 'daily' };
+  if (s === 'monthly' || s === 'every month') return { kind: 'monthly' };
+  if (s === 'weekly' || s === 'every week') return { kind: 'weekly', weekdays: [] };
+
+  // "every sunday", "weekly:sunday", "sun, wed", "sundays"
+  const stripped = s.replace(/^(weekly\s*:\s*|every\s+)/, '');
+  const tokens = stripped.split(/[,/&]+|\band\b/).map((t) => t.trim()).filter(Boolean);
+  const days = new Set<number>();
+  for (const tok of tokens) {
+    const w = parseWeekdayToken(tok);
+    if (w !== null) days.add(w);
+  }
+  if (days.size === tokens.length && days.size > 0) {
+    return { kind: 'weekly', weekdays: [...days].sort((a, b) => a - b) };
+  }
+
+  return null;
+}
+
+/** Expand a recurring rule into concrete YYYY-MM-DD dates (capped at MAX_RECURRENCE_DATES). */
+export function expandRecurrenceDates(
+  rule: RecurrenceRule,
+  startDate: string | null,
+  endDate: string | null,
+  defaultYear: string,
+  maxDates: number = MAX_RECURRENCE_DATES
+): string[] {
+  const safeYear = /^\d{4}$/.test(defaultYear) ? defaultYear : String(new Date().getFullYear());
+  const effectiveStart = startDate && isValidDateString(startDate) ? startDate : `${safeYear}-01-01`;
+  const effectiveEnd =
+    endDate && isValidDateString(endDate)
+      ? endDate
+      : `${effectiveStart.slice(0, 4)}-12-31`;
+
+  const startMs = dateStrToUtcMs(effectiveStart);
+  const endMs = dateStrToUtcMs(effectiveEnd);
+  if (endMs < startMs) return [effectiveStart];
+
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const dates: string[] = [];
+
+  if (rule.kind === 'daily') {
+    for (let ms = startMs; ms <= endMs && dates.length < maxDates; ms += DAY_MS) {
+      dates.push(utcMsToDateStr(ms));
+    }
+    return dates;
+  }
+
+  if (rule.kind === 'monthly') {
+    const startDt = new Date(startMs);
+    const targetDom = startDt.getUTCDate();
+    let y = startDt.getUTCFullYear();
+    let mo = startDt.getUTCMonth();
+    while (dates.length < maxDates) {
+      const candidate = new Date(Date.UTC(y, mo, targetDom));
+      // Skip months that don't have day 29/30/31 instead of overflowing into next month
+      if (candidate.getUTCMonth() === mo) {
+        const ms = candidate.getTime();
+        if (ms > endMs) break;
+        if (ms >= startMs) dates.push(utcMsToDateStr(ms));
+      }
+      mo++;
+      if (mo > 11) {
+        mo = 0;
+        y++;
+      }
+      if (Date.UTC(y, mo, 1) > endMs) break;
+    }
+    return dates;
+  }
+
+  // Weekly: if no weekdays explicitly listed, repeat on startDate's weekday
+  const targetWeekdays =
+    rule.weekdays.length > 0 ? new Set(rule.weekdays) : new Set([new Date(startMs).getUTCDay()]);
+  for (let ms = startMs; ms <= endMs && dates.length < maxDates; ms += DAY_MS) {
+    if (targetWeekdays.has(new Date(ms).getUTCDay())) {
+      dates.push(utcMsToDateStr(ms));
+    }
+  }
+  return dates;
+}
+
+function resolveEventDates(params: {
+  rawDate?: string;
+  rawEndDate?: string;
+  rawRepeat?: unknown;
+  rawDaysOfWeek?: unknown;
+  notes?: string;
+  defaultYear: string;
+}): string[] {
+  const rawDate = (params.rawDate || '').trim();
+  const rawEndDate = (params.rawEndDate || '').trim();
+  const parsedEnd = rawEndDate ? normalizeDateString(rawEndDate) : null;
+
+  // 1. Check explicit recurrence rule (or weekday shorthand inside Date like "Every Sunday")
+  const dateAsRecurrence = !normalizeDateString(rawDate) ? parseRecurrenceRule(rawDate) : null;
+  const recurrence = parseRecurrenceRule(params.rawRepeat, params.rawDaysOfWeek) || dateAsRecurrence;
+  if (recurrence) {
+    const start = dateAsRecurrence ? null : (normalizeDateString(rawDate) || null);
+    return expandRecurrenceDates(recurrence, start, parsedEnd, params.defaultYear);
+  }
+
+  // 2. Check range right inside the Date cell (e.g. "2027-01-07 to 2027-01-10" or "Jan 7-10, 2027")
+  const inlineRange = extractDateRangeFromText(rawDate, params.defaultYear);
+  if (inlineRange) {
+    return expandDateRange(inlineRange.start, parsedEnd || inlineRange.end);
+  }
+
+  // 3. Single normalized start date
+  const startDate = normalizeDateString(rawDate);
+  if (!startDate) return [];
+
+  // 4. Explicit EndDate column / field
+  if (parsedEnd && dateStrToUtcMs(parsedEnd) >= dateStrToUtcMs(startDate)) {
+    return expandDateRange(startDate, parsedEnd);
+  }
+
+  // 5. Fallback: multi-day span embedded in Notes (e.g. TPM sheet: Date=2027-01-07, Notes="Jan 7-10, 2027")
+  // Only expand when the Notes range starts on the exact same startDate so unrelated dates aren't expanded.
+  if (params.notes) {
+    const notesRange = extractDateRangeFromText(params.notes, startDate.slice(0, 4));
+    if (notesRange && notesRange.start === startDate && dateStrToUtcMs(notesRange.end) > dateStrToUtcMs(startDate)) {
+      return expandDateRange(notesRange.start, notesRange.end);
+    }
+  }
+
+  return [startDate];
+}
+
 /** Parse a compact scripture reference like "Psalms 23:1", "1 John 3:16", or "Jer 29:11-13". */
 export function parseVerseReference(
   raw: string,
@@ -408,6 +682,8 @@ export function parseDelimitedRows(rawText: string): string[][] {
 type CanonicalColumn =
   | 'type'
   | 'date'
+  | 'endDate'
+  | 'repeat'
   | 'title'
   | 'book'
   | 'chapter'
@@ -426,10 +702,21 @@ const HEADER_ALIASES: Record<string, CanonicalColumn> = {
   category: 'type',
   kind: 'type',
   date: 'date',
+  'start date': 'date',
   'target date': 'date',
   month: 'date',
   year: 'date',
   when: 'date',
+  'end date': 'endDate',
+  enddate: 'endDate',
+  to: 'endDate',
+  until: 'endDate',
+  repeat: 'repeat',
+  recurrence: 'repeat',
+  recurring: 'repeat',
+  frequency: 'repeat',
+  days: 'repeat',
+  'days of week': 'repeat',
   title: 'title',
   name: 'title',
   event: 'title',
@@ -593,18 +880,11 @@ export function parseChurchCalendarTable(
       continue;
     }
 
-    const normalizedDate = normalizeDateString(rawDate);
-    if (!normalizedDate) {
-      warnings.push(`Row ${lineNum}: invalid date "${rawDate}" (use YYYY-MM-DD)`);
-      continue;
-    }
-    if (!yearNum) {
-      yearNum = Number(normalizedDate.slice(0, 4));
-    }
-
+    const rawEndDate = getCell(row, 'endDate');
+    const rawRepeat = getCell(row, 'repeat');
     const title = getCell(row, 'title');
     if (!title) {
-      warnings.push(`Row ${lineNum}: missing Title for ${kind} on ${normalizedDate}`);
+      warnings.push(`Row ${lineNum}: missing Title for ${kind} on ${rawDate || rawRepeat || 'unknown date'}`);
       continue;
     }
 
@@ -613,9 +893,40 @@ export function parseChurchCalendarTable(
       const location = getCell(row, 'location') || undefined;
       const notes = getCell(row, 'notes') || undefined;
       const reminderEnabled = parseTruthy(getCell(row, 'reminder'));
-      events.push({ date: normalizedDate, title, eventTime, location, notes, reminderEnabled });
+      const expandedDates = resolveEventDates({
+        rawDate,
+        rawEndDate,
+        rawRepeat,
+        notes,
+        defaultYear: yearNum ? String(yearNum) : defaultYear,
+      });
+      if (expandedDates.length === 0) {
+        warnings.push(`Row ${lineNum}: invalid date "${rawDate}" (use YYYY-MM-DD, range, or "Every Sunday")`);
+        continue;
+      }
+      if (!yearNum) {
+        yearNum = Number(expandedDates[0].slice(0, 4));
+      }
+      for (const date of expandedDates) {
+        events.push({ date, title, eventTime, location, notes, reminderEnabled });
+      }
     } else {
-      todos.push({ date: normalizedDate, title });
+      const expandedDates = resolveEventDates({
+        rawDate,
+        rawEndDate,
+        rawRepeat,
+        defaultYear: yearNum ? String(yearNum) : defaultYear,
+      });
+      if (expandedDates.length === 0) {
+        warnings.push(`Row ${lineNum}: invalid date "${rawDate}" (use YYYY-MM-DD)`);
+        continue;
+      }
+      if (!yearNum) {
+        yearNum = Number(expandedDates[0].slice(0, 4));
+      }
+      for (const date of expandedDates) {
+        todos.push({ date, title });
+      }
     }
   }
 
@@ -698,18 +1009,36 @@ export function parseChurchCalendarJson(
 
   if (Array.isArray(data.events)) {
     for (const ev of data.events) {
-      if (!ev || typeof ev !== 'object' || !isValidDateString(ev.date) || typeof ev.title !== 'string' || !ev.title.trim()) {
+      if (!ev || typeof ev !== 'object' || typeof ev.title !== 'string' || !ev.title.trim()) {
         warnings.push(`Skipped invalid event entry (${String(ev?.date || 'no date')})`);
         continue;
       }
-      events.push({
-        date: ev.date.trim(),
-        title: ev.title.trim(),
-        eventTime: typeof ev.time === 'string' && ev.time.trim() ? ev.time.trim() : undefined,
-        location: typeof ev.location === 'string' && ev.location.trim() ? ev.location.trim() : undefined,
-        notes: typeof ev.notes === 'string' && ev.notes.trim() ? ev.notes.trim() : undefined,
-        reminderEnabled: ev.reminder === true,
+      const notes = typeof ev.notes === 'string' && ev.notes.trim() ? ev.notes.trim() : undefined;
+      const expandedDates = resolveEventDates({
+        rawDate: typeof ev.date === 'string' ? ev.date : '',
+        rawEndDate: typeof ev.endDate === 'string' ? ev.endDate : '',
+        rawRepeat: ev.repeat ?? ev.recurrence,
+        rawDaysOfWeek: ev.daysOfWeek,
+        notes,
+        defaultYear: yearStr,
       });
+      if (expandedDates.length === 0) {
+        warnings.push(`Skipped invalid event entry (${String(ev?.date || 'no date')})`);
+        continue;
+      }
+      const eventTime = typeof ev.time === 'string' && ev.time.trim() ? ev.time.trim() : undefined;
+      const location = typeof ev.location === 'string' && ev.location.trim() ? ev.location.trim() : undefined;
+      const reminderEnabled = ev.reminder === true;
+      for (const date of expandedDates) {
+        events.push({
+          date,
+          title: ev.title.trim(),
+          eventTime,
+          location,
+          notes,
+          reminderEnabled,
+        });
+      }
     }
   }
 

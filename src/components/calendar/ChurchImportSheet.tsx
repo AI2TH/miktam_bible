@@ -297,7 +297,7 @@ export function ChurchImportSheet({ defaultYear, onImported, onSynced }: ChurchI
   return (
     <View style={{ gap: spacing.md, paddingVertical: spacing.sm }}>
       <Text variant="bodySmall" color="textSecondary" style={{ lineHeight: 19 }}>
-        Import one or more tabs from your shared Google Sheet (e.g. a church tab + 2027 conventions). Imported tabs auto-sync when online — newly added items are pulled in without duplicates.
+        Import Google Sheets tabs, CSV/Excel rows, or JSON. Multi-day conventions (e.g. &quot;Jan 7-10, 2027&quot; or EndDate) mark every day on the calendar, and recurring rules (e.g. &quot;Every Sunday&quot; / repeat: &quot;sunday&quot;) expand automatically.
       </Text>
 
       {/* Auto-Synced Subscriptions */}

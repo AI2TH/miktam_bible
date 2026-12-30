@@ -372,7 +372,7 @@ export default function HomeScreen() {
             Miktam Bible
           </Text>
           <Text variant="caption" color="textTertiary" style={{ marginTop: 2 }}>
-            Your offline study companion • v{Constants.expoConfig?.version || '1.2.10'}
+            Your offline study companion • v{Constants.expoConfig?.version || '1.2.11'}
           </Text>
         </View>
       </ScrollView>

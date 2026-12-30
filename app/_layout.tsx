@@ -7,7 +7,12 @@ import { StatusBar } from 'expo-status-bar';
 import { LogBox, View, Image, StyleSheet, ActivityIndicator, Text, AppState } from 'react-native';
 import { initDatabase } from '../src/services/database';
 import { initSafeStorage } from '../src/utils/storage';
-import { initNotificationChannels, syncReadingPlanNotification, scheduleDailyVotdNotification } from '../src/services/notificationService';
+import {
+  ensureInitialNotificationPermission,
+  initNotificationChannels,
+  syncReadingPlanNotification,
+  scheduleDailyVotdNotification,
+} from '../src/services/notificationService';
 import { resyncUpcomingEventReminders } from '../src/services/calendarPlannerService';
 import { syncSubscribedChurchCalendars } from '../src/services/churchCalendarSyncService';
 import { useSettingsStore } from '../src/stores/settingsStore';
@@ -47,6 +52,8 @@ export default function RootLayout() {
         await useReaderStore.getState().hydrateReaderState().catch(() => {});
         await initDatabase();
         initNotificationChannels().catch(() => {});
+        // Prompt once on fresh installs (Android 13+ starts undetermined/blocked)
+        await ensureInitialNotificationPermission().catch(() => false);
         // Reminders are pre-scheduled a few days ahead; top them up on every launch
         syncReadingPlanNotification().catch(() => {});
         const activeVersionId = useReaderStore.getState().currentVersionId;
