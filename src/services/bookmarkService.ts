@@ -67,7 +67,7 @@ export async function removeHighlightByVerse(
   );
 }
 
-/** Get all bookmarks, deduplicated per verse, newest first */
+/** Get all bookmarks, deduplicated per verse (newest update wins), newest first */
 export async function getAllBookmarks(): Promise<(Bookmark & { bookName: string; text: string })[]> {
   const db = getDatabase();
   const rows = await db.getAllAsync<any>(
@@ -79,25 +79,32 @@ export async function getAllBookmarks(): Promise<(Bookmark & { bookName: string;
             ) AS verse_text
      FROM bookmarks b
      LEFT JOIN verses v ON LOWER(b.version_id) = LOWER(v.version_id) AND b.book_number = v.book_number AND b.chapter = v.chapter AND b.verse_number = v.verse_number
-     GROUP BY b.book_number, b.chapter, b.verse_number
-     ORDER BY b.created_at DESC`
+     ORDER BY COALESCE(b.updated_at, b.created_at) DESC`
   );
-  return rows.map(r => ({
-    id: r.id,
-    versionId: r.version_id,
-    bookNumber: r.book_number,
-    chapter: r.chapter,
-    verseNumber: r.verse_number,
-    highlightColor: r.highlight_color,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
-    isSynced: r.is_synced === 1,
-    bookName: getBookName(r.book_number, r.version_id) || BOOK_NAMES[r.book_number] || '',
-    text: cleanVerseText(r.verse_text || ''),
-  }));
+  const seen = new Set<string>();
+  const deduped: (Bookmark & { bookName: string; text: string })[] = [];
+  for (const r of rows) {
+    const key = `${r.book_number}:${r.chapter}:${r.verse_number}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push({
+      id: r.id,
+      versionId: r.version_id,
+      bookNumber: r.book_number,
+      chapter: r.chapter,
+      verseNumber: r.verse_number,
+      highlightColor: r.highlight_color,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+      isSynced: r.is_synced === 1,
+      bookName: getBookName(r.book_number, r.version_id) || BOOK_NAMES[r.book_number] || '',
+      text: cleanVerseText(r.verse_text || ''),
+    });
+  }
+  return deduped;
 }
 
-/** Get bookmarks for a specific chapter (per verse across all translations) */
+/** Get bookmarks for a specific chapter (per verse across all translations, newest update wins) */
 export async function getBookmarksForChapter(
   versionId: string,
   bookNumber: number,
@@ -107,20 +114,27 @@ export async function getBookmarksForChapter(
   const rows = await db.getAllAsync<any>(
     `SELECT * FROM bookmarks
      WHERE book_number = ? AND chapter = ?
-     GROUP BY book_number, chapter, verse_number`,
+     ORDER BY COALESCE(updated_at, created_at) DESC`,
     [bookNumber, chapter]
   );
-  return rows.map(r => ({
-    id: r.id,
-    versionId: r.version_id,
-    bookNumber: r.book_number,
-    chapter: r.chapter,
-    verseNumber: r.verse_number,
-    highlightColor: r.highlight_color,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
-    isSynced: r.is_synced === 1,
-  }));
+  const seen = new Set<number>();
+  const deduped: Bookmark[] = [];
+  for (const r of rows) {
+    if (seen.has(r.verse_number)) continue;
+    seen.add(r.verse_number);
+    deduped.push({
+      id: r.id,
+      versionId: r.version_id,
+      bookNumber: r.book_number,
+      chapter: r.chapter,
+      verseNumber: r.verse_number,
+      highlightColor: r.highlight_color,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+      isSynced: r.is_synced === 1,
+    });
+  }
+  return deduped;
 }
 
 /** Check if a specific verse is bookmarked */

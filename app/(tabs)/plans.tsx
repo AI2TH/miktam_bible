@@ -3,7 +3,6 @@ import { StyleSheet, ScrollView, View, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../src/theme';
 import { Header } from '../../src/components/shared/Header';
-import { StreakBadge } from '../../src/components/calendar/StreakBadge';
 import { ReadingPlanSection } from '../../src/components/calendar/ReadingPlanSection';
 import {
   getActiveReadingPlan,
@@ -19,7 +18,6 @@ import {
 } from '../../src/services/readingPlanService';
 import { groupPlanDays, toDateKey } from '../../src/services/readingPlanDays';
 import { syncReadingPlanNotification } from '../../src/services/notificationService';
-import { getStreakCount } from '../../src/services/readingProgressService';
 import { useReaderStore } from '../../src/stores/readerStore';
 import { router, useNavigation } from 'expo-router';
 import { isDatabaseInitialized } from '../../src/services/database';
@@ -33,7 +31,6 @@ export default function PlansScreen() {
   const [todayReading, setTodayReading] = useState<ReadingPlanDay | null>(null);
   const [pendingDays, setPendingDays] = useState<ReadingPlanDay[]>([]);
   const [upcomingDays, setUpcomingDays] = useState<ReadingPlanDay[]>([]);
-  const [streak, setStreak] = useState(0);
 
   const loadPlanData = async () => {
     try {
@@ -55,8 +52,6 @@ export default function PlansScreen() {
         setPendingDays([]);
         setUpcomingDays([]);
       }
-      const streakCount = await getStreakCount();
-      setStreak(streakCount);
     } catch (e) {
       console.error('[PlansScreen] Failed to load reading plan data:', e);
     }

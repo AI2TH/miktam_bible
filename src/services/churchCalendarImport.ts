@@ -1044,11 +1044,26 @@ export function parseChurchCalendarJson(
 
   if (Array.isArray(data.todos)) {
     for (const td of data.todos) {
-      if (!td || typeof td !== 'object' || !isValidDateString(td.date) || typeof td.title !== 'string' || !td.title.trim()) {
+      if (!td || typeof td !== 'object' || typeof td.title !== 'string' || !td.title.trim()) {
         warnings.push(`Skipped invalid to-do entry (${String(td?.date || 'no date')})`);
         continue;
       }
-      todos.push({ date: td.date.trim(), title: td.title.trim() });
+      const notes = typeof td.notes === 'string' && td.notes.trim() ? td.notes.trim() : undefined;
+      const expandedDates = resolveEventDates({
+        rawDate: typeof td.date === 'string' ? td.date : '',
+        rawEndDate: typeof td.endDate === 'string' ? td.endDate : '',
+        rawRepeat: td.repeat ?? td.recurrence,
+        rawDaysOfWeek: td.daysOfWeek,
+        notes,
+        defaultYear: yearStr,
+      });
+      if (expandedDates.length === 0) {
+        warnings.push(`Skipped invalid to-do entry (${String(td?.date || 'no date')})`);
+        continue;
+      }
+      for (const date of expandedDates) {
+        todos.push({ date, title: td.title.trim() });
+      }
     }
   }
 

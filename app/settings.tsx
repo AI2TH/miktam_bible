@@ -122,7 +122,7 @@ export default function SettingsScreen() {
       const backupPayload = JSON.stringify(
         {
           app: 'Miktam Bible',
-          version: Constants.expoConfig?.version || '1.2.11',
+          version: Constants.expoConfig?.version || '1.2.12',
           exportedAt: new Date().toISOString(),
           highlightLabels: labels,
           notes,
@@ -156,7 +156,7 @@ export default function SettingsScreen() {
     { id: 'dark', label: 'Dark', icon: 'moon-outline' },
   ];
 
-  const appVersion = Constants.expoConfig?.version || '1.2.11';
+  const appVersion = Constants.expoConfig?.version || '1.2.12';
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>

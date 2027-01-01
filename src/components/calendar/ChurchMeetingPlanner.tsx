@@ -186,7 +186,7 @@ export function ChurchMeetingPlanner({
                   <Text variant="h3" style={{ fontWeight: '700' }}>
                     {event.title}
                   </Text>
-                  {event.eventTime && (
+                  {Boolean(event.eventTime) && (
                     <View style={styles.metaRow}>
                       <Ionicons name="time-outline" size={14} color="#E5A93C" />
                       <Text variant="caption" style={{ color: '#E5A93C', fontWeight: 'bold' }}>
@@ -194,7 +194,7 @@ export function ChurchMeetingPlanner({
                       </Text>
                     </View>
                   )}
-                  {event.location && (
+                  {Boolean(event.location) && (
                     <View style={styles.metaRow}>
                       <Ionicons name="location-outline" size={14} color={colors.textSecondary} />
                       <Text variant="caption" color="textSecondary">
@@ -202,7 +202,7 @@ export function ChurchMeetingPlanner({
                       </Text>
                     </View>
                   )}
-                  {event.notes && (
+                  {Boolean(event.notes) && (
                     <Text variant="caption" color="textTertiary" style={{ marginTop: 4 }}>
                       {event.notes}
                     </Text>

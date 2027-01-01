@@ -303,3 +303,34 @@ test('expands recurring Sunday services in both JSON and CSV/TSV', () => {
   // Feb 1 to Dec 27, 2027 has 48 Mondays
   assert.equal(csvRes.pack.events.filter((e) => e.title === 'Monday Bible Study').length, 48);
 });
+
+test('expands multi-day and recurring todos in JSON', () => {
+  const json = JSON.stringify({
+    churchName: 'Grace Church',
+    year: 2027,
+    todos: [
+      {
+        date: '2027-01-01',
+        endDate: '2027-01-03',
+        title: 'New Year Fasting',
+      },
+      {
+        repeat: 'every sunday',
+        title: 'Bring Offering Envelope',
+      },
+    ],
+  });
+
+  const res = parseChurchCalendarJson(json, BOOKS, CHAPTERS, '2027');
+  assert.equal(res.ok, true);
+  if (!res.ok) return;
+  assert.equal(res.warnings.length, 0);
+  assert.deepEqual(
+    res.pack.todos.filter((t) => t.title === 'New Year Fasting').map((t) => t.date),
+    ['2027-01-01', '2027-01-02', '2027-01-03']
+  );
+  assert.equal(
+    res.pack.todos.filter((t) => t.title === 'Bring Offering Envelope').length,
+    52
+  );
+});

@@ -213,7 +213,7 @@ async function searchLikeFallback(
   );
   const page = toPage(rows, limit);
   return {
-    results: page.rows.map((r) => toSearchResult(r, normVersion === 'all' ? r.version_id : normVersion)),
+    results: page.rows.map((r) => toSearchResult(r, normVersion === 'all' ? r.version_id : normVersion, terms)),
     hasMore: page.hasMore,
   };
 }
@@ -258,7 +258,7 @@ async function searchFtsPrefix(
   );
   const page = toPage(rows, limit);
   return {
-    results: page.rows.map((r) => toSearchResult(r, normVersion === 'all' ? r.version_id : normVersion)),
+    results: page.rows.map((r) => toSearchResult(r, normVersion === 'all' ? r.version_id : normVersion, longWords)),
     hasMore: page.hasMore,
   };
 }

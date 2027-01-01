@@ -3,10 +3,9 @@ import { StyleSheet, ScrollView, View, TouchableOpacity, TextInput, ActivityIndi
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../src/theme';
 import { Header } from '../../src/components/shared/Header';
-import { StreakBadge } from '../../src/components/calendar/StreakBadge';
 import { CalendarGrid } from '../../src/components/calendar/CalendarGrid';
 import { ReadingStats } from '../../src/components/calendar/ReadingStats';
-import { getStreakCount, getReadingStats, getReadDatesInRange } from '../../src/services/readingProgressService';
+import { getReadingStats, getReadDatesInRange } from '../../src/services/readingProgressService';
 import { getPromiseVerse, savePromiseVerse, deletePromiseVerse, SUGGESTED_PROMISE_VERSES, PromiseVerseInfo } from '../../src/services/calendarService';
 import { getVerse } from '../../src/services/bibleService';
 import { useReaderStore, CHAPTERS_PER_BOOK } from '../../src/stores/readerStore';
@@ -55,7 +54,6 @@ export default function CalendarScreen() {
   const navigation = useNavigation();
   const { currentVersionId, navigateTo } = useReaderStore();
 
-  const [streak, setStreak] = useState(0);
   const [stats, setStats] = useState({ totalChaptersRead: 0, totalReadingTimeSecs: 0, chaptersReadThisWeek: 0 });
   const [readDates, setReadDates] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -159,10 +157,6 @@ export default function CalendarScreen() {
         return;
       }
 
-      // Load streak and stats
-      const streakCount = await getStreakCount();
-      if (isActive()) setStreak(streakCount);
-
       const currentStats = await getReadingStats();
       if (isActive()) setStats(currentStats);
 
@@ -220,8 +214,8 @@ export default function CalendarScreen() {
   }, []);
 
   useEffect(() => {
-    loadPlannerData(selectedDate, visibleMonth);
-  }, [selectedDate, visibleMonth]);
+    loadPlannerData(selectedDate, visibleMonthRef.current);
+  }, [selectedDate]);
 
   const handleAddTodo = guarded('Calendar', async (title: string) => {
     await addTodo(selectedDate, title);
@@ -244,13 +238,25 @@ export default function CalendarScreen() {
   }, 'Could not delete the to-do.');
 
   const handleAddEvent = guarded('Calendar', async (event: Omit<CalendarEvent, 'id' | 'createdAt'>) => {
-    await addEvent(event);
+    const saved = await addEvent(event);
     await loadPlannerData(selectedDate, visibleMonth);
+    if (event.reminderEnabled && saved.reminderScheduled === false) {
+      Alert.alert(
+        'Meeting Saved — Notifications Blocked',
+        'Enable notifications for Miktam Bible in System Settings so meeting reminders can fire.'
+      );
+    }
   }, 'Could not save the event.');
 
   const handleUpdateEvent = guarded('Calendar', async (id: string, patch: Partial<Omit<CalendarEvent, 'id' | 'createdAt'>>) => {
-    await updateEvent(id, patch);
+    const res = await updateEvent(id, patch);
     await loadPlannerData(selectedDate, visibleMonth);
+    if (patch.reminderEnabled && res.reminderScheduled === false) {
+      Alert.alert(
+        'Meeting Updated — Notifications Blocked',
+        'Enable notifications for Miktam Bible in System Settings so meeting reminders can fire.'
+      );
+    }
   }, 'Could not update the event.');
 
   const handleDeleteEvent = guarded('Calendar', async (id: string) => {
@@ -284,10 +290,23 @@ export default function CalendarScreen() {
 
   const handleChurchCalendarImported = (summary: ChurchImportSummary, churchName: string) => {
     setShowImportSheet(false);
+    let jumpedNote = '';
+    if (summary.firstDate) {
+      const targetMonth = summary.firstDate.slice(0, 7);
+      const visibleMonthKey = format(visibleMonthRef.current, 'yyyy-MM');
+      if (targetMonth !== visibleMonthKey) {
+        const parsed = parseISO(summary.firstDate);
+        if (!Number.isNaN(parsed.getTime())) {
+          setVisibleMonth(startOfMonth(parsed));
+          setSelectedDate(summary.firstDate);
+          jumpedNote = `\n\nShowing ${format(parsed, 'MMMM yyyy')} on the calendar.`;
+        }
+      }
+    }
     loadProgressAndPromises();
     Alert.alert(
       'Calendar Imported',
-      `${churchName}:\n• ${summary.promisesSaved} promise verse(s) saved\n• ${summary.eventsAdded} meeting(s) added (${summary.eventsSkipped} skipped as duplicates)\n• ${summary.todosAdded} task(s) added (${summary.todosSkipped} skipped)`
+      `${churchName}:\n• ${summary.promisesSaved} promise verse(s) saved\n• ${summary.eventsAdded} meeting(s) added (${summary.eventsSkipped} skipped as duplicates)\n• ${summary.todosAdded} task(s) added (${summary.todosSkipped} skipped)${jumpedNote}`
     );
   };
 

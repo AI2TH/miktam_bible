@@ -64,7 +64,7 @@ export default function HomeScreen() {
           setVotd(dailyVotd);
         }
 
-        // One daily verse notification a day: 12:00 AM unless the user chose
+        // One daily verse notification a day: 8:00 AM unless the user chose
         // another time or turned it off. Carries the same verse as the card above.
         scheduleDailyVotdNotification(currentVersionId, useSettingsStore.getState().dailyVerseTime).catch((err) =>
           console.warn('[Home] Failed to schedule daily VOTD notification:', err)
@@ -372,7 +372,7 @@ export default function HomeScreen() {
             Miktam Bible
           </Text>
           <Text variant="caption" color="textTertiary" style={{ marginTop: 2 }}>
-            Your offline study companion • v{Constants.expoConfig?.version || '1.2.11'}
+            Your offline study companion • v{Constants.expoConfig?.version || '1.2.12'}
           </Text>
         </View>
       </ScrollView>

@@ -69,12 +69,6 @@ export default function RecordingsScreen() {
   const [editChapter, setEditChapter] = useState<number | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
 
-  // Sync state if store updates (e.g. initial mount)
-  useEffect(() => {
-    setSelectedBookNumber(currentBookNumber);
-    setSelectedChapter(currentChapter);
-  }, [currentBookNumber, currentChapter]);
-
   const fetchList = async () => {
     try {
       const all = await recordingService.getAllRecordings();
@@ -505,7 +499,9 @@ export default function RecordingsScreen() {
                       </View>
                     ) : item.transcriptionStatus === 'failed' ? (
                       <Text variant="bodySmall" color="error" style={{ fontStyle: 'italic' }}>
-                        Failed to transcribe: {item.transcript || 'Unknown error'}
+                        {item.transcript
+                          ? `Failed to transcribe: ${item.transcript}`
+                          : 'Transcription failed. Please try again or check the audio file.'}
                       </Text>
                     ) : (
                       <Text variant="bodySmall" color="textTertiary" style={{ fontStyle: 'italic' }}>

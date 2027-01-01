@@ -25,6 +25,8 @@ export interface CalendarEvent {
   notes?: string;
   reminderEnabled: boolean;
   createdAt: string;
+  /** False when the user saved with reminderEnabled=true while OS notifications are denied */
+  reminderScheduled?: boolean;
 }
 
 /** Get all to-do items for a specific date */
@@ -139,10 +141,10 @@ export async function getEventsForDate(date: string): Promise<CalendarEvent[]> {
 export async function updateEvent(
   id: string,
   patch: Partial<Omit<CalendarEvent, 'id' | 'createdAt'>>
-): Promise<void> {
+): Promise<{ reminderScheduled: boolean }> {
   const db = getDatabase();
   const existing = await db.getFirstAsync<any>('SELECT * FROM calendar_events WHERE id = ?', [id]);
-  if (!existing) return;
+  if (!existing) return { reminderScheduled: false };
   const nextDate = patch.date ?? existing.date;
   const nextTitle = (patch.title ?? existing.title).trim();
   if (!nextTitle) {
@@ -160,12 +162,14 @@ export async function updateEvent(
     [nextDate, nextTitle, nextTime || null, nextLocation || null, nextNotes || null, nextReminder ? 1 : 0, id]
   );
 
+  let reminderScheduled = !nextReminder;
   if (Platform.OS !== 'web') {
     await Notifications.cancelScheduledNotificationAsync(eventReminderId(id)).catch(() => {});
     if (nextReminder) {
-      await scheduleEventReminder(id, nextDate, nextTime || undefined, nextTitle, nextLocation || undefined, { prompt: true }).catch(() => {});
+      reminderScheduled = await scheduleEventReminder(id, nextDate, nextTime || undefined, nextTitle, nextLocation || undefined, { prompt: true }).catch(() => false);
     }
   }
+  return { reminderScheduled };
 }
 
 /** Schedule a church meeting / event */
@@ -192,11 +196,13 @@ export async function addEvent(
   );
 
   // If reminder is enabled, prompt explicitly and schedule local notification
+  let reminderScheduled = !event.reminderEnabled;
   if (event.reminderEnabled && Platform.OS !== 'web') {
     try {
-      await scheduleEventReminder(id, event.date, event.eventTime, event.title, event.location, { prompt: true });
+      reminderScheduled = await scheduleEventReminder(id, event.date, event.eventTime, event.title, event.location, { prompt: true });
     } catch (err) {
       console.warn('[calendarPlannerService] Failed to schedule event reminder notification:', err);
+      reminderScheduled = false;
     }
   }
 
@@ -209,6 +215,7 @@ export async function addEvent(
     notes: event.notes,
     reminderEnabled: event.reminderEnabled,
     createdAt: now,
+    reminderScheduled,
   };
 }
 
@@ -263,6 +270,8 @@ export interface ChurchImportSummary {
   eventsSkipped: number;
   todosAdded: number;
   todosSkipped: number;
+  /** Earliest YYYY-MM-DD event or todo date in the imported pack (used to jump calendar view) */
+  firstDate?: string;
 }
 
 /**
@@ -359,7 +368,15 @@ export async function importChurchCalendar(pack: ValidatedChurchCalendar): Promi
     }
   }
 
-  return { promisesSaved, eventsAdded, eventsSkipped, todosAdded, todosSkipped };
+  const allDates = [
+    ...pack.events.map((e) => e.date),
+    ...pack.todos.map((t) => t.date),
+  ]
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+    .sort();
+  const firstDate = allDates[0];
+
+  return { promisesSaved, eventsAdded, eventsSkipped, todosAdded, todosSkipped, firstDate };
 }
 
 let eventResyncPromise: Promise<number> | null = null;
@@ -443,10 +460,12 @@ function eventReminderId(eventId: string): string {
 const MAX_IMPORTED_REMINDERS = 15;
 const IMPORTED_REMINDER_WINDOW_DAYS = 14;
 
-/** Parse time strings like "10:00 AM", "7 PM", "10am", or "14:30" into 24h { hour, minute }. */
+/** Parse time strings like "10:00 AM", "10:00 AM - 12:00 PM", "9.30 AM", "7 PM", "10am", or "14:30" into 24h { hour, minute }. */
 export function parseEventTime(timeStr?: string): { hour: number; minute: number } {
   if (!timeStr) return { hour: 9, minute: 0 };
-  const match = timeStr.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$/i);
+  // Use the start time if a range like "10:00 AM - 12:00 PM" or "6:30 PM to 8:30 PM" is given
+  const startPart = timeStr.trim().split(/\s*(?:[-–—]|\bto\b)\s*/i)[0]?.trim() || '';
+  const match = startPart.match(/^(\d{1,2})(?:[:.](\d{2}))?\s*(AM|PM)?$/i);
   if (!match) return { hour: 9, minute: 0 };
   let h = parseInt(match[1], 10);
   const m = match[2] ? parseInt(match[2], 10) : 0;
@@ -466,13 +485,13 @@ async function scheduleEventReminder(
   title?: string,
   location?: string,
   options?: { prompt?: boolean; existing?: Notifications.NotificationRequest }
-) {
+): Promise<boolean> {
   let { status } = await Notifications.getPermissionsAsync();
   if (status !== 'granted' && options?.prompt) {
     const req = await Notifications.requestPermissionsAsync();
     status = req.status;
   }
-  if (status !== 'granted') return;
+  if (status !== 'granted') return false;
 
   const { hour, minute } = parseEventTime(timeStr);
   const [year, month, day] = dateStr.split('-').map(Number);
@@ -492,9 +511,10 @@ async function scheduleEventReminder(
       existing &&
       existing.content?.title === notifTitle &&
       existing.content?.body === notifBody &&
+      existingData?.date === dateStr &&
       existingData?.manualDismiss === 1
     ) {
-      return;
+      return true;
     }
 
     await Notifications.scheduleNotificationAsync({
@@ -514,5 +534,7 @@ async function scheduleEventReminder(
         channelId: 'default',
       },
     });
+    return true;
   }
+  return true;
 }

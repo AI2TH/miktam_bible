@@ -105,10 +105,12 @@ export async function getNoteForVerse(
   };
 }
 
-/** Get all notes, newest first */
+/** Get all notes, most recently updated first */
 export async function getAllNotes(): Promise<(Note & { bookName: string })[]> {
   const db = getDatabase();
-  const rows = await db.getAllAsync<any>('SELECT * FROM notes ORDER BY created_at DESC');
+  const rows = await db.getAllAsync<any>(
+    'SELECT * FROM notes ORDER BY COALESCE(updated_at, created_at) DESC'
+  );
   return rows.map(r => ({
     id: r.id,
     versionId: r.version_id,

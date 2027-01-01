@@ -147,6 +147,7 @@ export function VersionPicker({
 
   // Subscribe to live download events
   useEffect(() => {
+    const timers: ReturnType<typeof setTimeout>[] = [];
     const unsubscribe = subscribeDownloadProgress((progress) => {
       const vId = progress.versionId.toLowerCase();
       setActiveDownloads((prev) => ({ ...prev, [vId]: progress }));
@@ -156,25 +157,32 @@ export function VersionPicker({
         refreshDownloadedFromDb();
         onVersionsUpdated?.();
         // Auto remove from activeDownloads after 2 seconds
-        setTimeout(() => {
-          setActiveDownloads((prev) => {
-            const next = { ...prev };
-            delete next[vId];
-            return next;
-          });
-        }, 2000);
+        timers.push(
+          setTimeout(() => {
+            setActiveDownloads((prev) => {
+              const next = { ...prev };
+              delete next[vId];
+              return next;
+            });
+          }, 2000)
+        );
       } else if (progress.stage === 'error') {
-        setTimeout(() => {
-          setActiveDownloads((prev) => {
-            const next = { ...prev };
-            delete next[vId];
-            return next;
-          });
-        }, 4000);
+        timers.push(
+          setTimeout(() => {
+            setActiveDownloads((prev) => {
+              const next = { ...prev };
+              delete next[vId];
+              return next;
+            });
+          }, 4000)
+        );
       }
     });
 
-    return unsubscribe;
+    return () => {
+      timers.forEach(clearTimeout);
+      unsubscribe();
+    };
   }, [refreshDownloadedFromDb, onVersionsUpdated]);
 
   // Handle Download trigger
